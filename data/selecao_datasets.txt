@@ -11,3 +11,23 @@
 #
 # Texto após '#' é ignorado. Exemplo de linha:
 # 363621  # blood-transfusion-service-center (pequeno, binário)
+
+# Seleção de datasets do Grupo 6 (FT-Transformer) - TabArena-v0.1
+
+# --- REGIME PEQUENO (n < 2.500) ---
+363684  # Marketing_Campaign (dataset_id=46940, n=2240, p=25, cat=8, binário, com NaN) - Matheus
+363674  # hazelnut-spread-contaminant-detection (dataset_id=46930, n=2400, p=30, cat=0, binário, sem NaN) - Gabriel
+363685  # maternal_health_risk (dataset_id=46941, n=1014, p=6, cat=0, multiclasse 3, sem NaN) - Celso
+363626  # credit-g (dataset_id=46918, n=1000, p=20, cat=13, binário, sem NaN) - Pedro
+
+# --- REGIME MÉDIO (2.500 <= n < 10.000) ---
+363623  # churn (dataset_id=46915, n=5000, p=19, cat=4, binário, sem NaN) - Matheus
+363689  # NATICUSdroid (dataset_id=46969, n=7491, p=86, cat=86, binário, sem NaN) - Gabriel
+363704  # students_dropout_and_academic_success (dataset_id=46960, n=4424, p=36, cat=17, multiclasse 3, sem NaN) - Celso
+363694  # polish_companies_bankruptcy (dataset_id=46950, n=5910, p=64, cat=0, binário, com NaN) - Pedro
+
+# --- REGIME GRANDE (n >= 10.000) ---
+363618  # bank-marketing (dataset_id=46910, n=45211, p=13, cat=7, binário, sem NaN) - Matheus
+363676  # heloc (dataset_id=46932, n=10459, p=23, cat=0, binário, sem NaN) - Gabriel
+363712  # jm1 (dataset_id=46979, n=10885, p=21, cat=0, binário, com NaN) - Celso
+363679  # HR_Analytics_Job_Change_of_Data_Scientists (dataset_id=46935, n=19158, p=12, cat=9, binário, com NaN) - Pedro
