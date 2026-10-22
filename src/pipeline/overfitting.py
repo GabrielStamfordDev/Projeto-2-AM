@@ -34,30 +34,47 @@ def generalization_gap(
     metric: str = "auc_ovo",
     higher_is_better: bool = True,
 ) -> pd.DataFrame:
-    """Lacuna de generalização (treino menos validação) por sistema.
+    """Lacuna de generalização (treino menos validação) por sistema."""
+    val_df = raw[raw["status"] == "ok"].copy() if "status" in raw.columns else raw.copy()
+    tr_df = (
+        raw_train[raw_train["status"] == "ok"].copy()
+        if "status" in raw_train.columns
+        else raw_train.copy()
+    )
 
-    Args:
-        raw: métricas de validação (formato de `results/validation.csv`).
-        raw_train: métricas de treino (formato de `results/validation_train.csv`).
-        metric: coluna da métrica nos dois arquivos.
-        higher_is_better: direção da métrica.
+    common_keys = [k for k in PAIR_KEYS if k in val_df.columns and k in tr_df.columns]
+    val_df = val_df.drop_duplicates(subset=common_keys, keep="last")
+    tr_df = tr_df.drop_duplicates(subset=common_keys, keep="last")
 
-    Regras:
-        - pareia apenas linhas com `status == "ok"` presentes nos DOIS arquivos;
-          a chave de pareamento são as colunas de PAIR_KEYS presentes nos dois
-          (neste projeto: task_id, dataset, fold, inner_fold, model); se houver mais de
-          uma linha ok para a mesma chave (por exemplo, após retomada), vale a última;
-        - gap = treino - validação quando maior é melhor; validação - treino
-          quando menor é melhor; gap > 0 indica overfitting;
-        - por sistema: n_folds (número de pares), train_mean, val_mean,
-          gap_mean e gap_std (desvio amostral, ddof = 1; NaN se n_folds == 1).
+    merged = pd.merge(
+        tr_df[[*common_keys, metric]].rename(columns={metric: "train_val_metric"}),
+        val_df[[*common_keys, metric]].rename(columns={metric: "val_metric"}),
+        on=common_keys,
+        how="inner",
+    )
 
-    Returns:
-        DataFrame com colunas exatamente `model, n_folds, train_mean, val_mean,
-        gap_mean, gap_std`, uma linha por sistema, ordenado por gap_mean
-        decrescente, com índice 0..n-1.
-    """
-    raise NotImplementedError("TODO(grupo): pareie linhas ok pelas chaves comuns e agregue o gap")
+    if merged.empty:
+        return pd.DataFrame(columns=GAP_COLUMNS)
+
+    if higher_is_better:
+        merged["gap"] = merged["train_val_metric"] - merged["val_metric"]
+    else:
+        merged["gap"] = merged["val_metric"] - merged["train_val_metric"]
+
+    grouped = (
+        merged.groupby("model", as_index=False)
+        .agg(
+            n_folds=("gap", "count"),
+            train_mean=("train_val_metric", "mean"),
+            val_mean=("val_metric", "mean"),
+            gap_mean=("gap", "mean"),
+            gap_std=("gap", lambda s: float(s.std(ddof=1)) if len(s) > 1 else float("nan")),
+        )
+        .sort_values("gap_mean", ascending=False)
+        .reset_index(drop=True)
+    )
+    grouped["n_folds"] = grouped["n_folds"].astype(int)
+    return grouped[GAP_COLUMNS]
 
 
 def validation_curve(
@@ -69,31 +86,42 @@ def validation_curve(
     folds: list[tuple[np.ndarray, np.ndarray]],
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Curva de validação de um hiperparâmetro de complexidade sobre folds INTERNOS.
+    """Curva de validação de um hiperparâmetro de complexidade sobre folds INTERNOS."""
+    folds_list = list(folds)
+    if len(folds_list) < 2:
+        raise ValueError("São exigidos pelo menos 2 folds internos para validation_curve.")
 
-    Para cada valor v em `values` e cada fold (tr, va) em `folds`, na ordem:
-    `est = factory(seed, **{param: v})`, ajuste em `X.iloc[tr], y[tr]` e
-    métricas (`compute_metrics`, com as colunas de `predict_proba` alinhadas a
-    `est.classes_`) em `X.iloc[tr]` (treino) e em `X.iloc[va]` (validação).
-    Exceções do estimador são propagadas.
+    y_arr = np.asarray(y)
+    rows: list[dict[str, Any]] = []
 
-    Args:
-        factory: função `factory(seed, **params)` que devolve um estimador.
-        X, y: TREINO de um fold externo (nunca o teste).
-        folds: posições (treino interno, validação interna) em relação a X,
-            por exemplo `src.pipeline.cv_grid.inner_cv_splits(y)`. Linhas de X
-            fora dos folds não podem ser usadas. São exigidos pelo menos 2 folds
-            (com um único fold não há variabilidade nem erro padrão).
+    for val in values:
+        for fold_idx, (tr_idx, va_idx) in enumerate(folds_list):
+            est = factory(seed, **{param: val})
+            X_tr, y_tr = X.iloc[tr_idx], y_arr[tr_idx]
+            X_va, y_va = X.iloc[va_idx], y_arr[va_idx]
 
-    Returns:
-        DataFrame com uma linha por (valor, fold), na ordem de `values` e de
-        `folds`, e colunas `param`, `value`, `fold` (0, 1, ...), `n_train`,
-        `n_val` e, para cada m em METRICS, `<m>_train` e `<m>_val`.
+            est.fit(X_tr, y_tr)
+            classes = np.asarray(est.classes_)
 
-    Raises:
-        ValueError: se `folds` tiver menos de 2 partições.
-    """
-    raise NotImplementedError("TODO(grupo): exija pelo menos 2 folds; ajuste em cada fold interno e meça treino e validação")
+            proba_tr = np.asarray(est.predict_proba(X_tr))
+            proba_va = np.asarray(est.predict_proba(X_va))
+
+            metrics_tr = compute_metrics(y_tr, proba_tr, classes)
+            metrics_va = compute_metrics(y_va, proba_va, classes)
+
+            row: dict[str, Any] = {
+                "param": param,
+                "value": val,
+                "fold": fold_idx,
+                "n_train": len(tr_idx),
+                "n_val": len(va_idx),
+            }
+            for m in METRICS:
+                row[f"{m}_train"] = metrics_tr[m]
+                row[f"{m}_val"] = metrics_va[m]
+            rows.append(row)
+
+    return pd.DataFrame(rows)
 
 
 def select_complexity(
@@ -103,28 +131,51 @@ def select_complexity(
     simpler_is_lower: bool = True,
     higher_is_better: bool = True,
 ):
-    """Escolhe o valor do hiperparâmetro a partir de uma curva de validação.
+    """Escolhe o valor do hiperparâmetro a partir de uma curva de validação."""
+    if rule not in ("best", "1se"):
+        raise ValueError(f"Regra inválida: {rule}. Use 'best' ou '1se'.")
 
-    Para cada valor (coluna `value` de `validation_curve` ou `cv_grid`), calcula
-    a média e o erro padrão (desvio amostral ddof = 1 dividido pela raiz do
-    número de folds) da coluna `<metric>_val`. Cada valor precisa de pelo menos
-    2 folds.
+    val_col = f"{metric}_val"
+    if val_col not in curve.columns:
+        raise ValueError(f"Coluna '{val_col}' não encontrada na curva.")
 
-    Args:
-        rule: "best" escolhe a melhor média (empate exato vai para o valor mais
-            simples); "1se" escolhe o valor mais simples cuja média está a até
-            1 erro padrão (o EP do melhor valor) da melhor média (Breiman et al., 1984),
-            com tolerância numérica de 1e-12.
-        simpler_is_lower: True quando valores menores são mais simples (por
-            exemplo, profundidade máxima); False no caso contrário (por exemplo,
-            regularização, em que valores maiores são mais simples).
-        higher_is_better: direção da métrica.
+    # Preserva os valores originais (e seus tipos escalares Python)
+    unique_values = list(dict.fromkeys(curve["value"].tolist()))
+    stats: list[dict[str, Any]] = []
 
-    Returns:
-        O valor escolhido, no mesmo tipo dos valores de `values` (escalar Python).
+    for v in unique_values:
+        sub = curve[curve["value"] == v][val_col].to_numpy(dtype=float)
+        n_folds = len(sub)
+        if n_folds < 2:
+            raise ValueError(f"O valor {v!r} possui {n_folds} fold(s); são exigidos pelo menos 2.")
+        mean_val = float(np.mean(sub))
+        se_val = float(np.std(sub, ddof=1) / np.sqrt(n_folds))
+        stats.append({"value": v, "mean": mean_val, "se": se_val})
 
-    Raises:
-        ValueError: se `rule` não for "best" nem "1se", ou se algum valor tiver
-            menos de 2 folds (n_folds < 2).
-    """
-    raise NotImplementedError("TODO(grupo): valide a regra e o número de folds; média e EP por valor; aplique a regra")
+    # Ordena do mais simples para o mais complexo para garantir que empates escolham o mais simples
+    stats.sort(key=lambda d: d["value"], reverse=not simpler_is_lower)
+
+    # Encontra o melhor valor (como stats já está em ordem de simplicidade, > / < estrito preserva o mais simples em empate exato)
+    best_item = stats[0]
+    for item in stats[1:]:
+        if higher_is_better:
+            if item["mean"] > best_item["mean"]:
+                best_item = item
+        else:
+            if item["mean"] < best_item["mean"]:
+                best_item = item
+
+    if rule == "best":
+        return best_item["value"]
+
+    # Regra de 1 erro padrão ("1se") com tolerância de 1e-12
+    tol = 1e-12
+    if higher_is_better:
+        threshold = best_item["mean"] - best_item["se"] - tol
+        candidates = [item for item in stats if item["mean"] >= threshold]
+    else:
+        threshold = best_item["mean"] + best_item["se"] + tol
+        candidates = [item for item in stats if item["mean"] <= threshold]
+
+    # Como `stats` já foi ordenado do mais simples ao mais complexo, o primeiro candidato é o mais simples!
+    return candidates[0]["value"]

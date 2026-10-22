@@ -1,0 +1,14 @@
+|   task_id | name                                       |   n_samples |   n_features |   n_classes |   n_categorical |   cat_share | has_missing   |   imbalance_ratio | regime_size   | problem    |
+|----------:|:-------------------------------------------|------------:|-------------:|------------:|----------------:|------------:|:--------------|------------------:|:--------------|:-----------|
+|    363684 | Marketing_Campaign                         |        2240 |           25 |           2 |               8 |        0.32 | True          |              5.71 | small         | binary     |
+|    363674 | hazelnut-spread-contaminant-detection      |        2400 |           30 |           2 |               0 |        0.00 | False         |              1.00 | small         | binary     |
+|    363685 | maternal_health_risk                       |        1014 |            6 |           3 |               0 |        0.00 | False         |              1.49 | small         | multiclass |
+|    363626 | credit-g                                   |        1000 |           20 |           2 |              13 |        0.65 | False         |              2.33 | small         | binary     |
+|    363623 | churn                                      |        5000 |           19 |           2 |               4 |        0.21 | False         |              6.07 | medium        | binary     |
+|    363689 | NATICUSdroid                               |        7491 |           86 |           2 |              86 |        1.00 | False         |              1.85 | medium        | binary     |
+|    363704 | students_dropout_and_academic_success      |        4424 |           36 |           3 |              17 |        0.47 | False         |              2.78 | medium        | multiclass |
+|    363694 | polish_companies_bankruptcy                |        5910 |           64 |           2 |               0 |        0.00 | True          |             13.41 | medium        | binary     |
+|    363618 | bank-marketing                             |       45211 |           13 |           2 |               7 |        0.54 | False         |              7.55 | large         | binary     |
+|    363676 | heloc                                      |       10459 |           23 |           2 |               0 |        0.00 | False         |              1.09 | large         | binary     |
+|    363712 | jm1                                        |       10885 |           21 |           2 |               0 |        0.00 | True          |              4.17 | large         | binary     |
+|    363679 | HR_Analytics_Job_Change_of_Data_Scientists |       19158 |           12 |           2 |               9 |        0.75 | True          |              3.01 | large         | binary     |
