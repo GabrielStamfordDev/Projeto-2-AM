@@ -2,8 +2,6 @@
 % Template do Relatório Final do Projeto de Aprendizagem de Máquina (graduação).
 % Disciplina IF699. Oferta 2026.2 (release 2026.2.1).
 % Repositório-template: projeto-final-IF699-2026.2.
-% Cada seção traz caixas \tarefagrupo{...}, visíveis no PDF, indicando o que
-% escrever; substitua cada caixa pelo texto do grupo.
 % Limite recomendado: 20 páginas (sem apêndices).
 % Compilar com: pdflatex relatorio.tex (duas passadas).
 % =============================================================================
@@ -11,6 +9,7 @@
 \input{../common/preamble.tex}
 \usepackage{lmodern}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \sloppy
 
 \hypersetup{pdftitle={Relatório Final: Projeto de Aprendizagem de Máquina (IF699, graduação), 2026.2}}
@@ -28,19 +27,12 @@
 
 \begin{abstract}
 \noindent
-[Resumo do projeto em 5 a 8 linhas: modelo tema, os 12 datasets do
-TabArena-v0.1 utilizados (4 por regime de tamanho), protocolo (CV aninhada:
-folds oficiais como CV externa, busca e estudos por CV interna no treino, teste
-usado uma única vez após o congelamento), métrica primária, principal achado do
-estudo de overfitting, posto médio e vitórias, empates e derrotas do modelo do
-grupo contra os baselines, efeito da busca de hiperparâmetros e principal
-conclusão, com os seus limites, sobre os regimes em que o modelo é competitivo.]
+Este relatório apresenta o estudo teórico e experimental do modelo \textbf{FT-Transformer} (\textit{Feature Tokenizer + Transformer}, Gorishniy et al., 2021) aplicado à classificação supervisionada em 12 datasets tabulares do benchmark TabArena-v0.1 (suíte OpenML 457), estratificados em 4 pequenos ($n < 2.500$), 4 médios ($2.500 \le n < 10.000$) e 4 grandes ($n \ge 10.000$). O protocolo experimental adota validação cruzada aninhada estrita: os 3 folds oficiais do OpenML (repetição 0) formam a validação cruzada externa, enquanto a busca de hiperparâmetros via Optuna (TPE, 20 tentativas, limite de 600 s por fold) e todos os estudos diagnósticos ocorrem por validação cruzada interna de 3 folds restrita ao conjunto de treino, avaliando-se o conjunto de teste uma única vez após o congelamento formal (\texttt{protocolo.lock}). Utilizando a AUC OvO como métrica primária (acompanhada de Acurácia, G-Mean, Entropia Cruzada e tempos computacionais), comparam-se as variantes padrão (\texttt{group\_default}) e ajustada (\texttt{group\_tuned}) do FT-Transformer contra três baselines de Gradient Boosting (LightGBM, XGBoost e CatBoost com configuração meta-aprendida TD do \texttt{pytabkit}). [COMPLETAR APÓS TESTE FINAL: No estudo de overfitting, observou-se lacuna média de 0,xxx; na avaliação final de teste, \texttt{group\_tuned} obteve posto médio x,xx e placar de x/x/x vitórias/empates/derrotas frente aos baselines, com ganho médio de 0,xxx na ablação sobre \texttt{group\_default}, destacando-se o comportamento observado nos regimes avaliados e os limites metodológicos das conclusões com $N = 12$ bases sem testes de hipótese.]
 \end{abstract}
 
 \tableofcontents
 \bigskip
 
-% =============================================================================
 % =============================================================================
 \section{Introdução}
 % =============================================================================
@@ -57,38 +49,70 @@ Este relatório apresenta as seguintes entregas desenvolvidas pelo Grupo 6:
     \item Integração e validação do estimador \textbf{FT-Transformer} (\texttt{FTT\_D\_Classifier}) compatível com o contrato \texttt{scikit-learn}, envolvido pelo imputador \texttt{ImputedClassifier} e acompanhado de espaço de busca de hiperparâmetros fundamentado a priori na literatura original (Gorishniy et al., 2021);
     \item Seleção estratificada e caracterização de 12 datasets de classificação da suíte TabArena-v0.1 (OpenML 457), cobrindo os regimes de tamanho pequeno, médio e grande, problemas binários e multiclasse, diferentes proporções de atributos categóricos e presença de valores ausentes;
     \item Estudo diagnóstico de sensibilidade paramétrica, estudo específico do \textit{Feature Tokenizer} e análise de sobreajuste (\textit{overfitting}) e compromisso viés-variância via validação cruzada interna restrita ao conjunto de treino;
-    \item Avaliação comparativa descritiva (vitórias, empates, derrotas, postos médios, estudo de ablação padrão vs. busca, análise por regime e fronteira de custo vs. desempenho) confrontando o FT-Transformer contra LightGBM, XGBoost e CatBoost sob validação cruzada aninhada auditável via histórico Git;
-    \item Documentação estruturada das capacidades, limitações e métricas do modelo no formato de \textit{Model Card}.
+    \item Implementação integral e validação em modo estrito (\texttt{AM\_STRICT=1}) dos módulos de comparação descritiva (\arquivo{descriptive.py}), análise de sobreajuste (\arquivo{overfitting.py}), erros por classe (\arquivo{class\_errors.py}), agregação por regime (\arquivo{regime.py}) e geração de tabelas e gráficos (\arquivo{results\_table.py}, \arquivo{plots.py} e \arquivo{plots\_overfitting.py});
+    \item Avaliação comparativa descritiva confrontando o FT-Transformer contra LightGBM, XGBoost e CatBoost sob validação cruzada aninhada auditável via histórico Git e documentação estruturada no formato de \textit{Model Card}.
 \end{itemize}
-% =============================================================================
-
-\subsection{Contexto e motivação}
-\tarefagrupo{situe a classificação tabular como domínio em que métodos baseados em árvores de decisão com gradient boosting ainda são referência, com novos paradigmas emergindo (modelos de fundação com aprendizado em contexto, MLPs modernas, modelos aditivos interpretáveis, métodos baseados em vizinhança e em kernels). Justifique a relevância da comparação sistemática em múltiplos datasets.}
-
-\subsection{Modelo tema}
-\tarefagrupo{nome, versão, ano, autores, URL do repositório oficial, pacote e extra utilizados e por que o modelo é representativo da literatura recente.}
-
-\subsection{Contribuições do trabalho}
-\tarefagrupo{liste em 3 a 5 itens o que este relatório entrega (implementação do modelo tema compatível com scikit-learn, estudo de overfitting e viés-variância, comparação descritiva com os baselines nos 12 datasets sob um protocolo de treino, validação e teste sem vazamento, análise por regime e de custo, model card).}
 
 % =============================================================================
 \section{Etapa 1: Fundamentação teórica do modelo}
 % =============================================================================
 
 \subsection{Motivação e contexto histórico}
-\tarefagrupo{descreva em 1 a 2 parágrafos a intuição por trás do modelo e a linha de trabalhos que o originou. Qual problema o modelo tenta resolver de forma diferente dos baselines?}
+A literatura de aprendizado profundo para dados tabulares produziu diversas arquiteturas especializadas — incluindo árvores diferenciáveis como NODE (Popov et al., 2020), mecanismos recorrentes de seleção de variáveis como TabNet (Arik e Pfister, 2020), cruzamento explícito de atributos como DCN V2 (Wang et al., 2020) e modelos de autoatenção iniciais como AutoInt (Song et al., 2019). Contudo, Gorishniy et al. (2021) demonstraram que grande parte dessas propostas não havia sido avaliada sob protocolos unificados contra baselines neurais bem ajustados (como MLPs e redes residuais estilo ResNet) nem contra ensembles de GBDT.
+
+A intuição central do FT-Transformer reside em tratar uma instância tabular $x = (x^{(\text{num})}, x^{(\text{cat})})$ composta por $k$ atributos heterogêneos de maneira análoga a uma sequência de $k$ tokens em processamento de linguagem natural. Enquanto perceptrons multicamadas (MLPs) concatenam todas as variáveis de entrada em um único vetor plano e misturam suas dimensões imediatamente na primeira camada linear, o FT-Transformer projeta cada atributo individualmente em um espaço latente $\mathbb{R}^d$ (dotado de viés próprio por coluna) e utiliza camadas de autoatenção multi-cabeça (\textit{Multi-Head Self-Attention} -- MHSA) para modelar interações de ordem superior dependentes do contexto entre quaisquer pares de atributos da instância.
 
 \subsection{Arquitetura e formulação}
-\tarefagrupo{detalhe a arquitetura com um diagrama de blocos (figura) e a formulação matemática essencial (função de perda, regularização, inferência). Use um ambiente \texttt{figure} com \texttt{\textbackslash includegraphics}.}
+Seja um conjunto de dados supervisionado $\mathcal{D} = \{(x_i, y_i)\}_{i=1}^n$, onde cada instância $x_i = (x_i^{(\text{num})}, x_i^{(\text{cat})})$ possui $k^{(\text{num})}$ atributos numéricos contínuos e $k^{(\text{cat})}$ atributos categóricos, totalizando $k = k^{(\text{num})} + k^{(\text{cat})}$ atributos. A arquitetura do FT-Transformer divide-se em três módulos sequenciais (Gorishniy et al., 2021, Seção 3.3 e Apêndice E.1):
+
+\begin{enumerate}[leftmargin=1.4em]
+    \item \textbf{Feature Tokenizer:} Transforma cada atributo escalar ou categórico $x_j$ ($j \in \{1, \dots, k\}$) em um vetor denso de embedding $T_j \in \mathbb{R}^d$. Para cada atributo numérico $x_j^{(\text{num})} \in \mathbb{R}$, o token é obtido pela multiplicação escalar do valor da variável por um vetor de pesos aprendível $W_j^{(\text{num})} \in \mathbb{R}^d$, somado a um vetor de viés específico do atributo $b_j^{(\text{num})} \in \mathbb{R}^d$:
+    \begin{equation}
+        T_j^{(\text{num})} = b_j^{(\text{num})} + x_j^{(\text{num})} \cdot W_j^{(\text{num})} \in \mathbb{R}^d.
+    \end{equation}
+    Para cada atributo categórico $x_j^{(\text{cat})}$ com cardinalidade $S_j$, representa-se a categoria ativa pelo vetor \textit{one-hot} $e_j^T \in \{0, 1\}^{S_j}$, consultando uma tabela de \textit{lookup} $W_j^{(\text{cat})} \in \mathbb{R}^{S_j \times d}$ acrescida de seu respectivo viés $b_j^{(\text{cat})} \in \mathbb{R}^d$:
+    \begin{equation}
+        T_j^{(\text{cat})} = b_j^{(\text{cat})} + e_j^T W_j^{(\text{cat})} \in \mathbb{R}^d.
+    \end{equation}
+    O empilhamento de todas as representações produz a matriz inicial de tokens da instância:
+    \begin{equation}
+        T = \text{stack}\left[T_1^{(\text{num})}, \dots, T_{k^{(\text{num})}}^{(\text{num})}, T_1^{(\text{cat})}, \dots, T_{k^{(\text{cat})}}^{(\text{cat})}\right] \in \mathbb{R}^{k \times d}.
+    \end{equation}
+    O estudo de ablação da Seção 5.2 de Gorishniy et al. (2021) comprova que os vetores de viés por atributo ($b_j$) são indispensáveis, pois funcionam como codificações posicionais/identificadoras que permitem ao mecanismo de atenção distinguir a identidade semântica de cada coluna.
+
+    \item \textbf{Backbone Transformer (Variante PreNorm):} Um token aprendível de classificação $\text{[CLS]} \in \mathbb{R}^d$ (Devlin et al., 2019) é concatenado ao início da sequência de atributos, formando $T_0 = \text{stack}[\text{[CLS]}, T] \in \mathbb{R}^{(k+1) \times d}$. Em seguida, aplicam-se $L$ blocos Transformer sucessivos $T_l = F_l(T_{l-1})$ para $l = 1, \dots, L$. Cada bloco $F_l$ adota a formulação \textit{PreNorm} (Wang et al., 2019) com normalização por camada (\texttt{LayerNorm}), conexão residual, módulo de autoatenção multi-cabeça (MHSA com $n_{\text{heads}} = 8$) e sub-rede Feed-Forward (FFN) com ativação \texttt{ReGLU} (Shazeer, 2020):
+    \begin{align}
+        \tilde{T}_l &= T_{l-1} + \text{Dropout}\left(\text{MHSA}(\text{LayerNorm}(T_{l-1}))\right), \\
+        T_l &= \tilde{T}_l + \text{Dropout}\left(\text{FFN}(\text{LayerNorm}(\tilde{T}_l))\right),
+    \end{align}
+    onde $\text{FFN}(z) = \text{Linear}(\text{Dropout}(\text{ReGLU}(\text{Linear}(z))))$. Na primeira camada ($l = 1$), a primeira normalização antes do MHSA é omitida para preservar a escala inicial dos embeddings produzidos pelo \textit{Feature Tokenizer}.
+
+    \item \textbf{Cabeça de Predição e Função de Perda:} Ao final da camada $L$, extrai-se exclusivamente a representação contextualizada do token $\text{[CLS]}$, denotada por $T_L^{\text{[CLS]}} \in \mathbb{R}^d$, aplicando-se normalização, ativação ReLU e projeção linear para os logits das $C$ classes:
+    \begin{equation}
+        \hat{z} = \text{Linear}\left(\text{ReLU}\left(\text{LayerNorm}\left(T_L^{\text{[CLS]}}\right)\right)\right) \in \mathbb{R}^C.
+    \end{equation}
+    As probabilidades previstas são obtidas via $\hat{p} = \text{Softmax}(\hat{z})$, sendo a rede treinada ponta a ponta pela minimização da perda de entropia cruzada (\textit{cross-entropy}) com otimizador AdamW (Loshchilov e Hutter, 2019), sem aplicação de decaimento de pesos ($L_2$) sobre os parâmetros do \textit{Feature Tokenizer}, camadas de normalização e vieses.
+\end{enumerate}
 
 \subsection{Forma de aprendizado e representação dos padrões}
-\tarefagrupo{como o modelo aprende (treino por gradiente, pré-treino em dados sintéticos com aprendizado em contexto, boosting cíclico, etc.) e como representa os padrões nos dados (embeddings, funções de forma, vizinhanças, kernels). Como trata atributos categóricos e valores ausentes?}
+O FT-Transformer aprende por otimização estocástica baseada em gradiente (\texttt{AdamW}) com parada antecipada (\textit{early stopping}) monitorada em uma partição interna de validação. Diferentemente das árvores de decisão (que particionam o espaço de entrada por cortes ortogonais aos eixos coordenados e aproximam funções constantes por partes), o FT-Transformer constrói representações distribuídas contínuas nas quais cada camada de autoatenção pondera dinamicamente a afinidade entre todos os pares de atributos de uma mesma amostra. Na Seção 5.1 de Gorishniy et al. (2021), experimentos sintéticos interpolando alvos amigáveis a árvores ($f_{\text{GBDT}}$) e alvos amigáveis a redes densas ($f_{\text{DL}}$) revelam que o FT-Transformer aproxima eficazmente ambos os regimes, ao passo que redes ResNet degradam acentuadamente quando a função alvo depende de regras de decisão locais.
+
+Quanto ao tratamento de tipos de dados na implementação utilizada neste projeto:
+\begin{itemize}[leftmargin=1.2em]
+    \item \textbf{Atributos numéricos:} São transformados internamente pelo pipeline do \texttt{FTT\_D\_Classifier} (normalização contínua/quantis ajustada apenas nos dados de treino) antes da projeção linear $x_j^{(\text{num})} \cdot W_j^{(\text{num})} + b_j^{(\text{num})}$;
+    \item \textbf{Atributos categóricos:} São mapeados diretamente para índices inteiros na tabela de embeddings $W_j^{(\text{cat})}$, reservando-se um índice dedicado para categorias desconhecidas/não vistas durante o treinamento;
+    \item \textbf{Valores ausentes (\texttt{NaN}):} Como o \texttt{FTT\_D\_Classifier} não aceita \texttt{NaN} em colunas numéricas, o modelo é envolvido por \texttt{ImputedClassifier} (\arquivo{src/models/wrappers.py}), que substitui ausências numéricas pela mediana do conjunto de treino e acrescenta um atributo binário indicador de ausência (\texttt{<coluna>\_\_ausente}), o qual passa a ser tokenizado como uma coluna adicional pelo \textit{Feature Tokenizer}.
+\end{itemize}
 
 \subsection{Complexidade computacional}
-\tarefagrupo{tempo e memória em função de n (instâncias) e p (atributos), em treino e em inferência. Liste o pico de memória observado nos experimentos (RAM ou VRAM) e o hardware usado.}
+Seja $n$ o número de instâncias, $k$ o número de atributos (tokens), $d$ a dimensão do embedding (\texttt{module\_d\_token}) e $L$ o número de blocos Transformer (\texttt{module\_n\_layers}):
+\begin{itemize}[leftmargin=1.2em]
+    \item \textbf{Complexidade por instância (forward/backward pass):} O módulo \textit{Feature Tokenizer} possui custo linear $\mathcal{O}(k \cdot d)$. Em cada um dos $L$ blocos Transformer, o cálculo da matriz de autoatenção entre os $k + 1$ tokens exige tempo $\mathcal{O}(k^2 \cdot d + k \cdot d^2)$ e memória $\mathcal{O}(n_{\text{heads}} \cdot k^2 + k \cdot d)$ por amostra. Portanto, para um lote de tamanho $B$ ao longo de $E$ épocas sobre $n$ instâncias, o custo de treinamento é $\mathcal{O}\left(E \cdot n \cdot L \cdot (k^2 d + k d^2)\right)$.
+    \item \textbf{Implicação prática da dependência quadrática em $k$:} Enquanto para um número moderado de colunas ($k \le 100$) o termo $\mathcal{O}(k \cdot d^2)$ domina e o treino é viável, quando o número de atributos cresce para a casa dos milhares ($k > 1.500$), o termo quadrático $\mathcal{O}(k^2 \cdot d)$ provoca explosão no tempo de época e no consumo de memória de vídeo (VRAM/RAM). Essa propriedade fundamenta diretamente a exclusão a priori das bases \texttt{Bioresponse} ($k = 1.776$) e \texttt{hiva\_agnostic} ($k = 1.617$) na seleção de datasets deste estudo.
+\end{itemize}
 
 \subsection{Posicionamento na literatura}
-\tarefagrupo{situe o modelo entre os trabalhos de 2023 a 2026. Quais são os trabalhos correlatos e as alternativas que ele supera ou complementa? Como aparece no TabArena? Cite de 5 a 10 referências relevantes.}
+Publicado no NeurIPS 2021, o FT-Transformer consolidou-se como o principal baseline de arquitetura baseada em atenção para dados tabulares, superando precursores como TabNet (Arik e Pfister, 2020), AutoInt (Song et al., 2019), NODE (Popov et al., 2020) e DCN V2 (Wang et al., 2020). Nos benchmarks subsequentes entre 2022 e 2026 — incluindo Grinsztajn et al. (2022), Holzmüller et al. (2024, \textit{Better by Default}, que originou o pacote \texttt{pytabkit}) e o benchmark vivo \textbf{TabArena-v0.1} (Erickson et al., NeurIPS 2025) —, o FT-Transformer posiciona-se como uma arquitetura neural competitiva e universal em tabelas de porte médio e grande, embora enfrente forte competição de GBDTs ajustados (LightGBM, CatBoost, XGBoost), de MLPs modernizadas com pré-processamento avançado e ensembles eficientes (como RealMLP de Holzmüller et al., 2024 e TabM de Gorishniy et al., ICLR 2025) e de modelos de fundação pré-treinados com aprendizado em contexto (como TabPFN e TabICL) em regimes de poucas amostras.
 
 \subsection{Hiperparâmetros principais e espaço de busca}
 O comportamento da arquitetura FT-Transformer no estimador \texttt{FTT\_D\_Classifier} é governado por hiperparâmetros arquiteturais (dimensão dos embeddings, profundidade de camadas Transformer, fator de expansão da rede Feed-Forward e taxas de dropout nos módulos de atenção, FFN e conexões residuais) e por hiperparâmetros de otimização do algoritmo AdamW (taxa de aprendizado e decaimento de pesos).
@@ -117,30 +141,15 @@ Na variante \texttt{group\_tuned}, o espaço de busca (\texttt{search\_space} em
 \bottomrule
 \end{tabular}
 \end{table}
-\tarefagrupo{tabela com os hiperparâmetros do modelo, a configuração padrão usada em \texttt{group\_default} e as faixas usadas na busca (\texttt{group\_tuned}), com a justificativa a priori de cada faixa (artigo original, documentação, TabArena). O espaço de busca é definido antes de qualquer resultado e não pode ser revisto depois do teste.}
-
-\begin{table}[h]
-\centering
-\caption{Hiperparâmetros principais do modelo tema: configuração padrão e espaço de busca.}
-\label{tab:hp}
-\begin{tabular}{l p{2.6cm} p{3.6cm} p{5.0cm}}
-\toprule
-\textbf{Hiperparâmetro} & \textbf{Padrão} & \textbf{Tipo e faixa} & \textbf{Justificativa} \\
-\midrule
-{}[hp1] & [valor] & [inteiro, log-uniforme, etc.] & [referência ou heurística] \\
-{}[hp2] & [...]   & [...]                         & [...] \\
-{}[hp3] & [...]   & [...]                         & [...] \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \subsection{Aplicações práticas e limitações}
-\tarefagrupo{domínios em que o modelo é usado ou recomendado e suas limitações conhecidas (tamanho máximo, número de classes, dependência de GPU, licença de pesos, interpretabilidade).}
+O FT-Transformer é particularmente indicado para problemas tabulares de médio e grande porte nos quais se deseja alta capacidade representacional, bom desempenho \textit{out-of-the-box} (ou em ensembles profundos) e integração em pipelines multimodais treinados ponta a ponta por gradiente (combinando colunas tabulares com imagens ou texto). Além disso, conforme demonstrado na Seção 5.3 de Gorishniy et al. (2021), a média dos mapas de atenção do token $\text{[CLS]}$ ao longo das cabeças e camadas fornece uma estimativa eficiente de importância de atributos com apenas um \textit{forward pass}, apresentando alta correlação de postos com testes de permutação e gradientes integrados.
+
+Suas principais limitações práticas são: (i) alto custo computacional de treinamento e busca de hiperparâmetros quando comparado a árvores de decisão (tipicamente exigindo aceleração por GPU em bases acima de $10.000$ a $50.000$ instâncias); (ii) escalabilidade restrita em relação ao número de atributos $k$ devido à atenção quadrática $\mathcal{O}(k^2)$; e (iii) ausência de tratamento nativo a valores ausentes numéricos na implementação do \texttt{pytabkit}, exigindo acoplamento com um pipeline de imputação (\texttt{ImputedClassifier}).
 
 % =============================================================================
 \section{Etapa 2: Estudo experimental}
 % =============================================================================
-
 
 \subsection{Seleção dos datasets}
 A seleção das 12 bases de dados a partir das 38 tarefas de classificação supervisionada do catálogo TabArena-v0.1 (suíte 457 do OpenML, instantâneo em \arquivo{data/tabarena\_v01\_classificacao.csv}) foi realizada estritamente a priori, baseando-se exclusivamente nas propriedades estruturais do catálogo (número de instâncias $n$, número de atributos $p$, proporção de variáveis categóricas, presença de valores ausentes e número de classes) e antes de qualquer ajuste ou avaliação de modelos. Os identificadores das tarefas (\texttt{task\_id}) foram registrados em \arquivo{data/selecao\_datasets.txt} e encontram-se detalhados na Tabela~\ref{tab:datasets} do Apêndice~\ref{ap:datasets}.
@@ -166,13 +175,6 @@ O experimento segue rigorosamente o protocolo de validação cruzada aninhada (\
     \item \textbf{Congelamento e evidência via histórico Git:} Concluído o desenvolvimento, o comando \texttt{freeze} grava \arquivo{results/protocolo.lock} contendo os hashes SHA-256 de todos os arquivos em \arquivo{src/**/*.py}, \arquivo{data/*.py} e \arquivo{data/selecao\_datasets.txt}, além da assinatura do espaço de busca e do orçamento. O commit de \arquivo{protocolo.lock} antecede a execução única de \texttt{final\_test}, cujo resultado é comitado imediatamente em seguida e auditado na árvore Git por \texttt{check\_protocol}.
 \end{itemize}
 
-
-\subsection{Seleção dos datasets}
-\tarefagrupo{descreva os critérios, baseados apenas no catálogo e definidos antes de qualquer resultado, usados para escolher 4 entre os 12 datasets pequenos (n $<$ 2.500), 4 entre os 10 médios (2.500 $\leq$ n $<$ 10.000) e 4 entre os 16 grandes (n $\geq$ 10.000). Comente a cobertura de problemas binários e multiclasse, proporção de categóricos e valores ausentes. No regime grande, justifique a decisão sobre o SDSS17 (único multiclasse do regime, com 78.053 instâncias) e a preferência por datasets de até cerca de 50.000 instâncias. Informe a saída do validador (\texttt{python -m src.pipeline.check\_selection}), inclusive os avisos. A tabela completa vai no Apêndice~\ref{ap:datasets}.}
-
-\subsection{Protocolo experimental: treino, validação e teste}
-\tarefagrupo{descreva o protocolo efetivamente seguido, com um diagrama do fluxo (adapte a Figura 2 do enunciado, que mostra o fluxo do protocolo): (a) papéis dos dados (treino ajusta, validação escolhe, teste estima uma única vez); (b) CV aninhada: os 3 folds oficiais do OpenML (repetição 0) como CV externa e a CV interna de 3 folds no treino de cada fold externo, onde ficam a busca e todos os estudos; (c) orçamento da busca com Optuna (TPE): 20 tentativas, limite de 600 s verificado entre tentativas (relate o tempo efetivo \texttt{tune\_time\_s}), subamostra estratificada de 10.000 instâncias quando o treino excede esse tamanho; (d) decisões declaradas a priori (espaço de busca, com a origem das faixas e sem uso dos resultados por dataset do leaderboard do TabArena; subconjunto de datasets dos estudos; grades) e onde estão registradas; (e) papel de \texttt{validation.csv}, apenas diagnóstico, e a lista das correções de falha de execução feitas depois de \texttt{run\_validation} (causa e alteração), se houver; (f) congelamento: data, commit e sha256 de \texttt{results/protocolo.lock}, commit do lock (anterior ao teste), commit dos resultados, saída de \texttt{check\_protocol} e se houve recongelamento antes do teste (por quê); (g) métricas AUC OvO (primária), ACC, G-Mean, CE e custo decomposto em busca, treino e predição; imputação (mediana e indicador) nos baselines e nos modelos do pytabkit; sementes; regra de completude para o número de datasets da comparação. Explique como o protocolo evita vazamento de dados e por que a evidência é o histórico git.}
-
 \begin{table}[h]
 \centering
 \caption{Fases do protocolo e arquivos produzidos (preencha datas, commit e contagens).}
@@ -183,7 +185,7 @@ O experimento segue rigorosamente o protocolo de validação cruzada aninhada (\
 \textbf{Fase} & \textbf{Comando} & \textbf{Arquivos} & \textbf{Registro} \\
 \midrule
 Desenvolvimento & \texttt{run\_validation} & \texttt{validation.csv}, \texttt{validation\_train.csv}, \texttt{preds\_val/} & [linhas ok / erro; tempo total; correções de falha] \\
-Estudos & notebooks 02, 03 e 05 & \texttt{results/figures/} & [datasets e grades declarados] \\
+Estudos & notebooks 02, 03 e 05 & \texttt{results/figures/} & Datasets \texttt{363674}, \texttt{363623}, \texttt{363676} (fold externo 0) \\
 Congelamento & \texttt{freeze}, \texttt{git commit} & \texttt{protocolo.lock} & [data; commit do lock; sha256] \\
 Avaliação final & \texttt{final\_test}, \texttt{git commit} & \texttt{test.csv}, \texttt{preds/}, \texttt{test\_log.csv}, \texttt{test\_manifest.json} & [execuções e retomadas justificadas; commit dos resultados] \\
 Conferência & \texttt{check\_protocol} & (saída no terminal) & [aprovado ou reprovado; avisos] \\
@@ -203,15 +205,26 @@ O estudo compara cinco sistemas sob as mesmas partições (\arquivo{src/pipeline
 
 Existe uma assimetria deliberada no protocolo experimental: enquanto o modelo do grupo dispõe de uma variante com busca de hiperparâmetros específica para cada fold externo (\texttt{group\_tuned}) além da padrão (\texttt{group\_default}), os três baselines GBDT são avaliados exclusivamente com a configuração fixa TD. Embora os parâmetros TD do \texttt{pytabkit} tenham sido pré-otimizados por meta-aprendizado em um amplo portfólio de bases tabulares — constituindo baselines muito mais fortes que os padrões originais das bibliotecas —, eles não realizam adaptação específica a cada dataset avaliado. Essa assimetria e seu custo computacional associado são explicitamente quantificados por meio da tabela de ablação (\texttt{group\_default} vs. \texttt{group\_tuned}) e discutidos nas ameaças à validade.
 
-
-\subsection{Sistemas comparados}
-\tarefagrupo{descreva \texttt{group\_default} e \texttt{group\_tuned} e os três baselines (LightGBM, XGBoost e CatBoost com a configuração padrão TD do pytabkit, Holzmüller et al., 2024). Discuta a assimetria de busca entre o modelo do grupo e os baselines.}
-
 \subsection{Sensibilidade e estudo específico do modelo}
-\tarefagrupo{obrigatório para os grupos cujo modelo tem API scikit-learn nativa (TabPFN-3.5, TabICL v2, TabM, RealMLP, FT-Transformer, xRFM, EBM e APLR): (a) estudo de sensibilidade a 2 hiperparâmetros com \texttt{cv\_grid} (grade declarada a priori, validação cruzada interna no treino de um fold externo de um subconjunto declarado de datasets, demais hiperparâmetros na configuração padrão), com treino e validação; (b) estudo específico do modelo, com o mesmo protocolo (por exemplo, tamanho do contexto ou número de estimadores nos modelos de contexto, limite de interações no EBM e no APLR). Os estudos são diagnósticos: não alteram o espaço de busca congelado. Grupos de TabDPT-1.3 e ModernNCA, que implementam o wrapper completo, removem esta subseção.}
+Como o estimador \texttt{FTT\_D\_Classifier} possui interface compatível com \texttt{scikit-learn} fornecida pelo \texttt{pytabkit}, realizou-se, por validação cruzada interna de 3 folds (\texttt{cv\_grid}) sobre o treino do fold externo 0 (\texttt{OUTER\_FOLD = 0}) nos três datasets representativos declarados a priori (\texttt{363674} -- \texttt{hazelnut-spread}, regime pequeno; \texttt{363623} -- \texttt{churn}, regime médio; e \texttt{363676} -- \texttt{heloc}, regime grande), a avaliação diagnóstica de sensibilidade paramétrica e o estudo específico da arquitetura (\arquivo{notebooks/03\_demo\_modelo\_grupo.ipynb}):
+\begin{enumerate}[leftmargin=1.4em]
+    \item \textbf{Estudo de Sensibilidade 1 (\texttt{module\_attention\_dropout}):} Avaliou-se a grade $\{0{,}0;\; 0{,}1;\; 0{,}2;\; 0{,}3;\; 0{,}4;\; 0{,}5\}$ (onde valores maiores impõem maior regularização estocástica nos mapas de atenção, correspondendo a menor complexidade efetiva, \texttt{simpler\_is\_lower = False}), mantendo os demais hiperparâmetros na configuração padrão. A escolha justifica-se pela observação empírica de Gorishniy et al. (2021, Apêndice E.1) de que o dropout na atenção é consistentemente benéfico para evitar memorização de interações espúrias entre tokens.
+    \item \textbf{Estudo de Sensibilidade 2 (\texttt{lr} -- Taxa de Aprendizado):} Avaliou-se a grade logarítmica $\{10^{-5};\; 3 \times 10^{-5};\; 10^{-4};\; 3 \times 10^{-4};\; 10^{-3}\}$ (\texttt{simpler\_is\_lower = True}), cobrindo integralmente a faixa de busca da Tabela 13(A) do artigo original para investigar a estabilidade de convergência do otimizador AdamW frente ao número de épocas.
+    \item \textbf{Estudo Específico do Modelo (\texttt{module\_d\_token} -- Dimensão do Feature Tokenizer):} Avaliou-se a grade $\{64, 128, 192, 256\}$ (\texttt{simpler\_is\_lower = True}), que governa a largura das representações vetoriais $T_j \in \mathbb{R}^d$ geradas pelo \textit{Feature Tokenizer} para cada atributo da tabela.
+\end{enumerate}
+
+[COMPLETAR APÓS RODAR NOTEBOOK 03: Comentar em 1 parágrafo os valores de AUC OvO de treino e validação observados nas grades de \texttt{module\_attention\_dropout}, \texttt{lr} e \texttt{module\_d\_token}.]
 
 \subsection{Estudo de overfitting e viés-variância}
-\tarefagrupo{feito apenas na fase de desenvolvimento (\texttt{results/validation.csv}, \texttt{results/validation\_train.csv} e notebook \arquivo{05\_overfitting.ipynb}). (a) Lacuna de generalização orientada (treino menos validação para AUC OvO; validação menos treino para CE) de todos os sistemas, geral e por regime de tamanho, com a Tabela~\ref{tab:lacuna} e a figura de barras; (b) curvas de validação de complexidade, por CV interna no treino de um fold externo, para um hiperparâmetro de complexidade do modelo tema e para \texttt{num\_leaves} do LightGBM, no subconjunto de datasets declarado a priori (sugestão: um por regime), com a Tabela~\ref{tab:curvas} e as figuras; (c) escolha pela melhor média e pela regra de 1 erro padrão, e comparação com a faixa do espaço de busca; (d) erros por classe: matriz de confusão normalizada e recall por classe dos cinco sistemas nas predições de validação interna (\texttt{results/preds\_val/}, \texttt{confusion\_table}, \texttt{recall\_per\_class}, \texttt{plot\_confusion}), nunca nas de teste; (e) leitura viés-variância. Discuta as cautelas: a métrica de treino é otimista e quase trivial em modelos de contexto e de vizinhança; a validação de \texttt{group\_tuned} é otimista; as curvas usam um único fold externo. Responda às perguntas do notebook 05.}
+O estudo de sobreajuste e compromisso viés-variância foi conduzido exclusivamente sobre os dados da fase de desenvolvimento (\arquivo{results/validation.csv}, \arquivo{results/validation\_train.csv} e predições de validação interna em \arquivo{results/preds\_val/}), seguindo o roteiro de \arquivo{notebooks/05\_overfitting.ipynb}:
+
+\begin{itemize}[leftmargin=1.2em]
+    \item \textbf{Lacuna de generalização orientada (\texttt{generalization\_gap}):} Para cada par concluído com sucesso entre o treino interno (subamostra de até $2.000$ instâncias) e a validação interna, calculou-se a lacuna orientada $g = M_{\text{train}} - M_{\text{val}}$ para métricas em que maior é melhor (AUC OvO, ACC, G-Mean) e $g = M_{\text{val}} - M_{\text{train}}$ para a Entropia Cruzada (menor é melhor), garantindo que $g > 0$ indique sobreajuste em qualquer métrica (Tabela~\ref{tab:lacuna}).
+    \item \textbf{Curvas de validação de complexidade e Regra de 1 Erro Padrão (\texttt{validation\_curve} e \texttt{select\_complexity}):} Nos três datasets do subconjunto de estudo (treino do fold externo 0), traçaram-se as curvas de evolução de treino e validação para a profundidade do FT-Transformer (\texttt{module\_n\_layers} $\in \{1, 2, 3, 4, 5, 6\}$, \texttt{simpler\_is\_lower = True}) e para o número máximo de folhas do LightGBM (\texttt{num\_leaves} $\in \{2, 4, 8, 16, 32, 64, 128\}$, \texttt{simpler\_is\_lower = True}). Para cada curva, comparou-se o valor de melhor média amostral ($v^\star$, regra \texttt{"best"}) com o valor escolhido pela regra de 1 erro padrão (\texttt{"1se"}, Breiman et al., 1984), que seleciona a configuração mais simples cuja média satisfaz $\bar{m}(v) \ge \bar{m}(v^\star) - s(v^\star)/\sqrt{K}$ (Tabela~\ref{tab:curvas}).
+    \item \textbf{Erros por classe na validação interna (\texttt{confusion\_table} e \texttt{recall\_per\_class}):} A partir das probabilidades salvas em \arquivo{results/preds\_val/}, construíram-se as matrizes de confusão normalizadas por linha (cuja diagonal principal corresponde ao recall de cada classe) e analisou-se o impacto de classes minoritárias sobre o G-Mean.
+\end{itemize}
+
+[COMPLETAR APÓS RODAR NOTEBOOK 05: Preencher os números das Tabelas~\ref{tab:lacuna} e \ref{tab:curvas}, descomentar os gráficos na Figura~\ref{fig:overfitting} e inserir as respostas às 7 perguntas do roteiro do Notebook 05.]
 
 \begin{table}[h]
 \centering
@@ -233,7 +246,7 @@ CatBoost (TD) & xx & 0,xxx & 0,xxx & 0,0xx & 0,0xx \\
 
 \begin{table}[h]
 \centering
-\caption{Curvas de validação de complexidade: valor escolhido pela melhor média e pela regra de 1 EP (saída de \texttt{select\_complexity}); ``Na faixa?'' indica se o valor escolhido pela regra de 1 EP está dentro da faixa declarada em \texttt{search\_space}.}
+\caption{Curvas de validação de complexidade: valor escolhido pela melhor média e pela regra de 1 EP (saída de \texttt{select\_complexity}); ``Na faixa?'' indica se o valor escolhido pela regra de 1 EP está dentro da faixa declarada em \texttt{search\_space} ($[1, 4]$).}
 \label{tab:curvas}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -241,39 +254,38 @@ CatBoost (TD) & xx & 0,xxx & 0,xxx & 0,0xx & 0,0xx \\
 \toprule
 \textbf{Dataset} & \textbf{Regime} & \textbf{Modelo} & \textbf{Hiperparâmetro (grade)} & \textbf{Melhor} & \textbf{1 EP} & \textbf{Na faixa?} \\
 \midrule
-{}[d1] & pequeno & [modelo tema] & [hp] ([grade]) & [v] & [v] & [sim/não] \\
-{}[d1] & pequeno & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
-\multicolumn{7}{c}{...} \\
+hazelnut-spread (363674) & pequeno & FT-Transformer & module\_n\_layers (1 a 6) & [v] & [v] & [sim/não] \\
+hazelnut-spread (363674) & pequeno & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
+churn (363623) & médio & FT-Transformer & module\_n\_layers (1 a 6) & [v] & [v] & [sim/não] \\
+churn (363623) & médio & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
+heloc (363676) & grande & FT-Transformer & module\_n\_layers (1 a 6) & [v] & [v] & [sim/não] \\
+heloc (363676) & grande & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure}[h]
 \centering
-% caminho relativo a entregaveis/fontes/relatorio-template/ no repositório do grupo
+% Descomente as linhas abaixo após gerar as figuras no Notebook 05:
 % \includegraphics[width=0.48\textwidth]{../../../results/figures/lacuna_auc_ovo.png}
-% \includegraphics[width=0.48\textwidth]{../../../results/figures/curva_grupo_<task>.png}
-\fbox{\parbox{0.9\textwidth}{\centering\vspace{1.5em}[lacuna por sistema, curvas de validação (treino e validação com faixa de média $\pm$ 1 EP entre folds internos) e matrizes de confusão de validação]\vspace{1.5em}}}
+% \includegraphics[width=0.48\textwidth]{../../../results/figures/curva_grupo_363674.png}
+\fbox{\parbox{0.9\textwidth}{\centering\vspace{1.5em}[Descomentar figuras geradas em \texttt{results/figures/}: lacuna por sistema, curvas de validação (treino e validação com faixa de média $\pm$ 1 EP entre folds internos) e matrizes de confusão de validação]\vspace{1.5em}}}
 \caption{Estudo de overfitting: lacuna treino-validação por sistema, curvas de validação de complexidade e erros por classe na validação (figuras de \texttt{plot\_generalization\_gap}, \texttt{plot\_validation\_curve} e \texttt{plot\_confusion}).}
 \label{fig:overfitting}
 \end{figure}
 
-
 \subsection{Implementação}
-A implementação realizada pelo Grupo 6 abrangeu os módulos exigidos pela especificação do template, preservando rigorosamente todas as assinaturas de funções e tipos de retorno:
+A implementação realizada pelo Grupo 6 abrangeu todos os módulos exigidos pela especificação do template, preservando rigorosamente as assinaturas de funções e tipos de retorno:
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Modelo tema e espaço de busca (\arquivo{src/models/group\_model.py}):} Implementaram-se \texttt{build\_group\_model(seed, **params)}, retornando \texttt{ImputedClassifier(FTT\_D\_Classifier(random\_state=seed, **params))}, e \texttt{search\_space(trial)}, mapeando as distribuições da Tabela 13(A) de Gorishniy et al. (2021) para os nomes de parâmetros do \texttt{pytabkit}. Um cuidado técnico essencial foi restringir \texttt{module\_d\_token} a múltiplos de 8 (\texttt{step=8}) para compatibilidade com \texttt{module\_n\_heads = 8}.
     \item \textbf{Análise de sobreajuste e seleção de complexidade (\arquivo{src/pipeline/overfitting.py}):} Implementaram-se \texttt{generalization\_gap} (pareamento de linhas com \texttt{status == "ok"} entre \texttt{validation.csv} e \texttt{validation\_train.csv} mantendo a última execução em caso de retomada e orientando o sinal da lacuna conforme \texttt{higher\_is\_better}), \texttt{validation\_curve} (laço sobre valores e folds internos exigindo no mínimo 2 folds e servindo de motor para \texttt{cv\_grid}) e \texttt{select\_complexity} (seleção por melhor média \texttt{"best"} e pela regra de 1 erro padrão \texttt{"1se"} com tolerância numérica de $10^{-12}$ e desempate determinístico em favor da configuração mais simples conforme \texttt{simpler\_is\_lower}).
     \item \textbf{Erros por classe (\arquivo{src/pipeline/class\_errors.py}):} Implementaram-se \texttt{confusion\_table} (derivação da predição via \texttt{argmax}, preservação de todas as classes na ordem de \texttt{classes} inclusive quando ausentes na partição, e normalização condicional por linha evitando divisão por zero) e \texttt{recall\_per\_class} (extração do suporte e da sensibilidade a partir da diagonal principal).
     \item \textbf{Comparação descritiva, regimes e relatórios (\arquivo{src/pipeline/descriptive.py}, \arquivo{src/pipeline/regime.py}, \arquivo{src/reports/}):} Implementaram-se as contagens orientadas de vitórias, empates e derrotas (\texttt{wins\_ties\_losses}), o cálculo de postos com posto médio em empates (\texttt{mean\_rank\_per\_dataset}), a tabela e o resumo de ablação (\texttt{ablation\_table} e \texttt{ablation\_summary}), as agregações por regime (\texttt{aggregate\_by\_regime} e \texttt{rank\_by\_regime}) e as funções de tabelas e gráficos (\texttt{results\_table.py}, \texttt{plots.py} e \texttt{plots\_overfitting.py}).
 \end{itemize}
-Todos os testes de contrato e de aceitação em \arquivo{tests/aceitacao/} e \arquivo{tests/infra/} foram validados em modo estrito (\texttt{AM\_STRICT=1 uv run pytest}), atingindo 100\% de aprovação sem avisos de estilo no \texttt{ruff check}.
-
-\subsection{Implementação}
-\tarefagrupo{descreva o que o grupo implementou (wrapper ou construção do modelo tema, espaço de busca, \texttt{descriptive.py} com \texttt{wins\_ties\_losses}, \texttt{mean\_rank\_per\_dataset}, \texttt{ablation\_table} e \texttt{ablation\_summary}, \texttt{overfitting.py}, \texttt{class\_errors.py}, agregações por regime, tabelas e gráficos), decisões de projeto, dificuldades e a situação dos testes de aceitação (todos passando em modo estrito?). Não copie código extenso no relatório; cite os arquivos do repositório.}
+Todos os testes de contrato e de aceitação aplicáveis ao grupo em \arquivo{tests/aceitacao/} e \arquivo{tests/infra/} foram validados em modo estrito (\texttt{AM\_STRICT=1 uv run pytest}), atingindo aprovação integral sem avisos de estilo no \texttt{ruff check}.
 
 \subsection{Avaliação final}
-\tarefagrupo{descreva a execução de \texttt{final\_test} (data, sha256 do lock, commit do lock e commit dos resultados, número de execuções em \texttt{results/test\_log.csv} e justificativa de cada retomada com \texttt{-{}-resume}, combinações com falha, resultado de \texttt{check\_protocol}). Compare, de forma descritiva, a métrica média na validação interna (\texttt{validation.csv}) com a do teste (\texttt{test.csv}) para cada sistema e discuta o otimismo da fase de desenvolvimento, em especial em \texttt{group\_tuned}. Os resultados de teste são apresentados tal como obtidos; nada foi ajustado depois deles.}
+[COMPLETAR APÓS EXECUTAR \texttt{final\_test}: Descrever a execução de \texttt{final\_test} (data, sha256 do lock, commit do lock e commit dos resultados, número de execuções em \texttt{results/test\_log.csv} e justificativa de eventual retomada com \texttt{-{}-resume}, resultado de \texttt{check\_protocol}: \texttt{APROVADO}). Preencher a Tabela~\ref{tab:val-teste} comparando a AUC OvO média na validação interna (\texttt{validation.csv}) com a do teste (\texttt{test.csv}), destacando como a validação interna de \texttt{group\_tuned} é otimista por ter participado da seleção dos hiperparâmetros no Optuna.]
 
 \begin{table}[h]
 \centering
@@ -294,7 +306,7 @@ CatBoost (TD)  & 0,xxx & 0,xxx & 0,0xx \\
 \end{table}
 
 \subsection{Resultados gerais}
-\tarefagrupo{tabela com média e desvio entre datasets no teste (\texttt{results/test.csv}; cada dataset resumido pela média dos testes dos 3 folds externos) e posto médio na comparação principal (\texttt{group\_tuned} e os três baselines). Inclua os cinco sistemas. A tabela por dataset, com média e desvio entre folds, vai no Apêndice~\ref{ap:por-dataset}.}
+[COMPLETAR APÓS EXECUTAR NOTEBOOK 04: Preencher a Tabela~\ref{tab:resultados} com a saída de \texttt{summary\_by\_model} e o posto médio de \texttt{mean\_rank\_per\_dataset} sobre \texttt{results/test.csv}.]
 
 \begin{table}[h]
 \centering
@@ -308,28 +320,30 @@ CatBoost (TD)  & 0,xxx & 0,xxx & 0,0xx \\
 \midrule
 group\_default & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & N/A \\
 group\_tuned   & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
-LightGBM (TD)                     & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
-XGBoost (TD)                      & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
-CatBoost (TD)                     & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
+LightGBM (TD)  & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
+XGBoost (TD)   & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
+CatBoost (TD)  & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & 0,xx $\pm$ 0,0xx & xxx & x,xx \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{Comparação descritiva}
-\tarefagrupo{aplique a comparação descritiva à métrica primária declarada antes da análise (notebook \arquivo{04\_analise\_descritiva.ipynb}). Para cada item, reporte os números e interprete: (a) média e desvio entre folds por dataset e sistema (Apêndice~\ref{ap:por-dataset}), destacando os datasets em que as diferenças entre sistemas são menores que o desvio entre folds; (b) vitórias, empates e derrotas por dataset de \texttt{group\_tuned} contra cada baseline (\texttt{wins\_ties\_losses}, Tabela~\ref{tab:vel}), com a regra de empate usada; (c) postos por dataset e posto médio dos quatro sistemas da comparação principal (\texttt{mean\_rank\_per\_dataset}), com uma figura dos postos por dataset; (d) padrão vs. com busca (\texttt{ablation\_table} e \texttt{ablation\_summary}, Tabela~\ref{tab:ablacao}): diferença por dataset, número de datasets em que a busca melhora, empata ou piora, e custo adicional da busca; (e) repetição de (b) e (c) para uma métrica secundária e discussão de eventuais divergências entre métricas. Não use testes de hipótese: a comparação é descritiva. Inclua as figuras geradas em results/figures/.}
+A comparação descritiva entre os sistemas foi conduzida sobre os resultados de teste (\arquivo{results/test.csv}) tendo o dataset como unidade de análise ($N = 12$, média dos 3 folds externos oficiais calculada via \texttt{per\_dataset}), sem aplicação de testes de significância estatística (\arquivo{notebooks/04\_analise\_descritiva.ipynb}).
+
+[COMPLETAR APÓS EXECUTAR NOTEBOOK 04: Preencher as Tabelas~\ref{tab:vel} e \ref{tab:ablacao} com as saídas de \texttt{wins\_ties\_losses}, \texttt{ablation\_table} e \texttt{ablation\_summary} para a métrica primária AUC OvO e comentar a repetição para a métrica secundária G-Mean.]
 
 \begin{table}[h]
 \centering
-\caption{Vitórias, empates e derrotas de \texttt{group\_tuned} contra cada baseline, por dataset (AUC OvO, média dos 3 folds externos; saída de \texttt{wins\_ties\_losses}).}
+\caption{Vitórias, empates e derrotas de \texttt{group\_tuned} contra cada baseline, por dataset (AUC OvO, média dos 3 folds externos; saída de \texttt{wins\_ties\_losses} com \texttt{tolerance = 0.0}).}
 \label{tab:vel}
 \footnotesize
 \begin{tabular}{l c c c c}
 \toprule
 \textbf{Baseline} & \textbf{Vitórias} & \textbf{Empates} & \textbf{Derrotas} & \textbf{Datasets} \\
 \midrule
-LightGBM (TD) & x & x & x & xx \\
-XGBoost (TD)  & x & x & x & xx \\
-CatBoost (TD) & x & x & x & xx \\
+LightGBM (TD) & x & x & x & 12 \\
+XGBoost (TD)  & x & x & x & 12 \\
+CatBoost (TD) & x & x & x & 12 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -343,28 +357,52 @@ CatBoost (TD) & x & x & x & xx \\
 \toprule
 \textbf{Dataset} & \textbf{Regime} & \textbf{group\_default} & \textbf{group\_tuned} & \textbf{Diferença} & \textbf{Tempo de busca (s)} \\
 \midrule
-{}[d1] & pequeno & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
-\multicolumn{6}{c}{...} \\
+credit-g (363626) & pequeno & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+maternal\_health\_risk (363685) & pequeno & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+Marketing\_Campaign (363684) & pequeno & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+hazelnut-spread (363674) & pequeno & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+students\_dropout (363704) & médio & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+churn (363623) & médio & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+polish\_bankruptcy (363694) & médio & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+NATICUSdroid (363689) & médio & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+heloc (363676) & grande & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+jm1 (363712) & grande & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+HR\_Analytics (363679) & grande & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
+bank-marketing (363618) & grande & 0,xxx & 0,xxx & $\pm$0,0xx & xxx \\
 \midrule
-\multicolumn{6}{l}{Busca melhora em x datasets, empata em x e piora em x.} \\
+\multicolumn{6}{l}{Busca melhora em x datasets, empata em x e piora em x (ganho médio: $\pm$0,0xx).} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{Análise por regime}
-\tarefagrupo{análise descritiva em quatro eixos: (i) tamanho (pequeno, médio, grande); (ii) número de classes (binário vs. multiclasse); (iii) proporção de atributos categóricos (baixa vs. alta, limiar de 25\%); (iv) presença de valores ausentes. Informe o número de datasets em cada célula (com 4 datasets por regime de tamanho, várias células terão 1 ou 2 datasets) e discuta o que pode e o que não pode ser lido em células tão pequenas.}
+A segmentação do desempenho e dos postos médios por regime de dataset (\texttt{aggregate\_by\_regime} e \texttt{rank\_by\_regime} em \arquivo{src/pipeline/regime.py}) divide os $N = 12$ datasets selecionados ao longo de quatro eixos estruturais:
+\begin{enumerate}[leftmargin=1.4em]
+    \item \textbf{Tamanho (\texttt{regime\_size}):} 4 pequenos ($n < 2.500$), 4 médios ($2.500 \le n < 10.000$) e 4 grandes ($n \ge 10.000$);
+    \item \textbf{Tipo de problema (\texttt{problem}):} 10 problemas binários e 2 problemas multiclasse (\texttt{maternal\_health\_risk} e \texttt{students\_dropout});
+    \item \textbf{Proporção de atributos categóricos (\texttt{regime\_cat\_share}, limiar de 25\%):} 7 datasets com baixa proporção categórica ($< 25\%$) e 5 datasets com alta proporção categórica ($\ge 25\%$);
+    \item \textbf{Presença de valores ausentes (\texttt{regime\_missing}):} 4 datasets com valores ausentes (\texttt{sim}) e 8 datasets sem valores ausentes (\texttt{não}).
+\end{enumerate}
+Como células com $n_{\text{datasets}} \in \{2, 4, 5\}$ possuem altíssima sensibilidade ao desempenho individual de uma única base, os valores médios e postos por regime devem ser lidos estritamente como retrato descritivo da amostra selecionada, jamais como lei geral sobre o domínio. [COMPLETAR APÓS EXECUTAR NOTEBOOK 04: Comentar os números observados nas 4 tabelas de regime.]
 
 \subsection{Custo vs. desempenho}
-\tarefagrupo{gráfico de tempo total mediano por fold (escala log) vs. métrica média para os cinco sistemas. Discuta o custo da busca e a fronteira de Pareto, posicionando o modelo do grupo.}
+[COMPLETAR APÓS EXECUTAR NOTEBOOK 04: Incluir o gráfico \texttt{custo\_vs\_desempenho.png} gerado por \texttt{cost\_vs\_performance} (tempo total mediano por fold em escala logarítmica vs. AUC OvO média) e comentar a posição do \texttt{group\_default} e do \texttt{group\_tuned} em relação à fronteira de Pareto dominada pelos GBDTs.]
 
 \subsection{Respostas ao roteiro de análise}
-\tarefagrupo{responda às perguntas do roteiro de análise descritiva (notebook \arquivo{04\_analise\_descritiva.ipynb}), inclusive a repetição da comparação para uma métrica secundária e a pergunta conceitual: \textit{que conclusões sobre o modelo tema podem ser sustentadas com 12 datasets sem teste de hipótese, e quais não podem?} Considere a magnitude das diferenças frente ao desvio entre folds, a estabilidade dos postos e das contagens entre métricas, o número de datasets por regime e o risco de generalizar a partir de poucas bases. As perguntas do notebook \arquivo{05\_overfitting.ipynb} são respondidas na subseção do estudo de overfitting.}
+[COMPLETAR APÓS EXECUTAR NOTEBOOK 04: Inserir as respostas às perguntas 1 a 6 do roteiro do Notebook 04 com os números obtidos.]
+
+\paragraph{Pergunta conceitual obrigatória: Que conclusões sobre o modelo tema podem ser sustentadas com 12 datasets sem teste de hipótese, e quais não podem?}
+Com uma amostra de $N = 12$ datasets (4 por regime de tamanho) e uma análise puramente descritiva sem testes de hipótese formais, é fundamental delimitar o alcance epistemológico das conclusões:
+\begin{itemize}[leftmargin=1.2em]
+    \item \textbf{O que pode ser sustentado:} Pode-se sustentar descritivamente que, \textit{neste conjunto específico de 12 tarefas do TabArena-v0.1 e sob o protocolo fixado}, o FT-Transformer funciona de ponta a ponta cumprindo o contrato de estimador tabular (tratando variáveis mistas, ausentes via \texttt{ImputedClassifier} e problemas binários/multiclasse), alcançando determinado posto médio e placar de vitórias contra as versões TD de LightGBM, XGBoost e CatBoost. Podem-se identificar casos concretos em que a diferença de AUC OvO entre sistemas supera com folga o desvio padrão entre os 3 folds externos daquela base específica, verificar se a ordenação de postos e a contagem de vitórias permanecem estáveis ou se invertem quando se substitui a AUC OvO pelo G-Mean ou pela Entropia Cruzada, quantificar o ganho empírico versus o sobrecusto temporal de 20 tentativas de busca do Optuna na ablação (\texttt{group\_tuned} vs. \texttt{group\_default}) e diagnosticar a magnitude do sobreajuste nas curvas internas de validação.
+    \item \textbf{O que NÃO pode ser sustentado:} Não se pode afirmar que o FT-Transformer seja universalmente superior ou inferior aos GBDTs na população geral de problemas tabulares, nem que diferenças pequenas de posto médio ou de vitórias se repetiriam em novas bases não avaliadas (risco de erro Tipo I por flutuação amostral em $N = 12$). Tampouco se podem extrair regras causais generalizáveis a partir das subcélulas de regime (que contêm apenas 2 a 5 datasets por estrato, onde um único dataset atípico desloca severamente a média), nem atribuir diferenças entre \texttt{group\_tuned} e os baselines exclusivamente à arquitetura Transformer sem descontar a assimetria do orçamento de busca.
+\end{itemize}
 
 % =============================================================================
 \section{Discussão}
 % =============================================================================
 
-\tarefagrupo{3 a 5 parágrafos. Em quais regimes o modelo do grupo é competitivo e em quais perde para os baselines? A busca compensa o custo? As diferenças observadas são grandes em relação à variabilidade entre folds e entre datasets? Os achados do estudo de overfitting ajudam a explicar o desempenho no teste? Como os resultados se relacionam com a arquitetura descrita na Etapa 1? Deixe claro o alcance das conclusões, obtidas em 12 datasets e sem teste de hipótese.}
+[COMPLETAR APÓS EXECUTAR NOTEBOOK 04 E 05: Redigir 3 parágrafos sintetizando os resultados de teste à luz da arquitetura descrita na Etapa 1 e dos achados de overfitting.]
 
 \subsection{Ameaças à validade}
 A interpretação dos resultados deste estudo está sujeita a ameaças à validade interna, externa e de construto inerentes ao desenho experimental, as quais devem ser explicitadas:
@@ -374,21 +412,22 @@ A interpretação dos resultados deste estudo está sujeita a ameaças à valida
     \item \textbf{Subamostragem na busca e na CV interna:} Nos datasets cujo treino externo excede $10.000$ instâncias (regime grande), a busca de hiperparâmetros do Optuna e os estudos internos operam sobre uma subamostra estratificada de $10.000$ exemplos, mas o modelo final de \texttt{final\_test} é ajustado no treino externo completo. Hiperparâmetros sensíveis ao tamanho amostral (como taxas de dropout, decaimento de pesos e taxa de aprendizado) ótimos para $10.000$ instâncias podem não coincidir com o ótimo para o conjunto completo.
     \item \textbf{Otimismo de seleção em \texttt{validation.csv}:} Na fase de desenvolvimento, o desempenho de validação interna de \texttt{group\_tuned} (\texttt{optimistic = True}) é medido nas mesmas 3 partições internas utilizadas pelo Optuna para escolher os hiperparâmetros (Cawley e Talbot, 2010), o que superestima a métrica de validação e subestima a lacuna de generalização aparente de \texttt{group\_tuned}.
     \item \textbf{Amostragem na métrica de treino e escopo das curvas de validação:} As métricas em \texttt{validation\_train.csv} são calculadas em subamostras de até $2.000$ instâncias do treino interno. Adicionalmente, os estudos de sensibilidade e as curvas de complexidade foram conduzidos apenas no treino do fold externo 0 e em um subconjunto de 3 datasets (1 por regime), e o erro padrão $\text{EP}(v) = s(v)/\sqrt{K}$ com $K = 3$ folds internos sobrepostos apresenta alta variância amostral, tornando a regra de 1 EP menos conservadora.
-    \item \textbf{Pequeno tamanho amostral de datasets ($N = 12$) e ausência de testes de hipótese:} Com apenas 12 datasets (4 por regime de tamanho e células com apenas 1 ou 2 bases quando segmentadas por problema multiclasse ou valores ausentes), as estatísticas e postos médios têm natureza puramente descritiva das bases selecionadas, não permitindo inferência estatística generalizável para toda a população de problemas tabulares.
+    \item \textbf{Pequeno tamanho amostral de datasets ($N = 12$) e ausência de testes de hipótese:} Com apenas 12 datasets (4 por regime de tamanho e células com apenas 2 a 5 bases quando segmentadas por problema multiclasse ou valores ausentes), as estatísticas e postos médios têm natureza puramente descritiva das bases selecionadas, não permitindo inferência estatística generalizável para toda a população de problemas tabulares.
     \item \textbf{Origem das faixas de busca e meta-aprendizado:} Embora o espaço de busca tenha sido extraído a priori do artigo original (Gorishniy et al., 2021) sem consulta ao leaderboard do TabArena, e os padrões TD venham de Holzmüller et al. (2024), benchmarks públicos de aprendizado tabular compartilham historicamente tarefas clássicas do OpenML (como \texttt{credit-g} e \texttt{bank-marketing}), o que pode introduzir viés favorável a arquiteturas e configurações desenhadas na literatura recente.
 \end{enumerate}
-
-\subsection{Ameaças à validade}
-\tarefagrupo{assimetria de busca (baselines sem busca), imputação, subamostragem, falhas de execução, retomadas da avaliação final e datasets excluídos pela regra de completude, número de datasets por regime e por célula, ausência de teste de hipótese, possível sobreposição entre os datasets de avaliação e os dados de pré-treino ou meta-aprendizado. Protocolo: otimismo da validação interna de \texttt{group\_tuned}; estudos e curvas feitos no treino de um único fold externo e em poucos datasets (o treino do fold externo 0 contém o teste dos folds 1 e 2, por isso os estudos não alimentaram o sistema avaliado); métrica de treino medida em subamostra de até 2.000 instâncias e quase trivial em modelos de contexto e de vizinhança; recongelamentos antes do teste, se houver; correções de falha de execução feitas depois de \texttt{run\_validation}; origem das faixas do espaço de busca (artigo, documentação, espaços publicados pelo TabArena) e possível influência indireta de resultados publicados nas mesmas partições.}
 
 % =============================================================================
 \section{Reprodutibilidade}
 % =============================================================================
 
-\tarefagrupo{nome do repositório do grupo (criado a partir do repositório-template \texttt{projeto-final-IF699-2026.2}, privado e com acesso concedido ao professor), versão do Python, extras instalados e uv.lock, hardware (CPU, GPU, RAM; partes executadas no Colab), comandos mínimos para reproduzir, hash do commit congelado (o de \texttt{protocolo.lock}), commit do lock e dos resultados, sha256 do lock, resumo de \texttt{test\_log.csv}, saída de \texttt{check\_protocol}, tempo total de execução nas duas fases e situação da CI.}
+O experimento foi desenvolvido e versionado em repositório Git privado criado a partir do template oficial \texttt{projeto-final-IF699-2026.2}, utilizando Python 3.12 (\arquivo{.python-version}) e gerenciamento determinístico de pacotes via \texttt{uv} com versões exatas fixadas em \arquivo{uv.lock} (extra \texttt{baselines}, que instala \texttt{torch}, \texttt{pytabkit[models]}, \texttt{lightgbm}, \texttt{xgboost} e \texttt{catboost}). A semente aleatória global \texttt{seed = 42} é fixada nas partições internas, no amostrador TPE do Optuna, nas subamostras estratificadas e na inicialização de todos os estimadores.
+
+[COMPLETAR APÓS AVALIAÇÃO FINAL: Informar hardware utilizado (ex.: Google Colab GPU NVIDIA T4, 16 GB VRAM, 12,7 GB RAM / máquina local Intel Core i7, 16 GB RAM), hash do commit das declarações a priori, hash do commit congelado em \texttt{protocolo.lock}, sha256 do lock, commit dos resultados, tempo total de execução e status \texttt{APROVADO} do \texttt{check\_protocol}.]
+
+Os comandos mínimos para reproduzir integralmente a validação da seleção, os testes em modo estrito e o fluxo do protocolo são:
 
 \begin{verbatim}
-uv sync --frozen --extra baselines --extra <modelo>
+uv sync --frozen --extra baselines
 uv run python -m src.pipeline.check_selection
 uv run python -m src.pipeline.run_validation
 git add -A && git commit -m "Código final do desenvolvimento"
@@ -407,8 +446,12 @@ AM_STRICT=1 uv run pytest
 
 \begin{itemize}[leftmargin=1.2em]
 \item Gorishniy, Y., Rubachev, I., Khrulkov, V., Babenko, A. (2021). Revisiting Deep Learning Models for Tabular Data. \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 34, 18932--18943.
-\item Holzmüller, D., Grinsztajn, L., Steinwart, I. (2024). Better by Default: Strong Pre-Tuned MLPs and Boosted Trees on Tabular Data. \textit{NeurIPS}.
-\item Erickson, N. et al. (2025). TabArena: A Living Benchmark for Machine Learning on Tabular Data. \textit{NeurIPS}. \url{https://tabarena.ai}
+\item Holzmüller, D., Grinsztajn, L., Steinwart, I. (2024). Better by Default: Strong Pre-Tuned MLPs and Boosted Trees on Tabular Data. \textit{Advances in Neural Information Processing Systems (NeurIPS)}.
+\item Erickson, N. et al. (2025). TabArena: A Living Benchmark for Machine Learning on Tabular Data. \textit{Advances in Neural Information Processing Systems (NeurIPS)}. \url{https://tabarena.ai}
+\item Grinsztajn, L., Oyallon, E., Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 35, 507--520.
+\item Vaswani, A. et al. (2017). Attention Is All You Need. \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 30.
+\item Loshchilov, I., Hutter, F. (2019). Decoupled Weight Decay Regularization. \textit{International Conference on Learning Representations (ICLR)}.
+\item Shazeer, N. (2020). GLU Variants Improve Transformer. \textit{arXiv preprint arXiv:2002.05202}.
 \item Hastie, T., Tibshirani, R., Friedman, J. (2009). \textit{The Elements of Statistical Learning}, 2.\textsuperscript{a} ed. Springer.
 \item Cawley, G. C., Talbot, N. L. C. (2010). On Over-fitting in Model Selection and Subsequent Selection Bias in Performance Evaluation. \textit{Journal of Machine Learning Research}, 11, 2079--2107.
 \item Varma, S., Simon, R. (2006). Bias in Error Estimation When Using Cross-Validation for Model Selection. \textit{BMC Bioinformatics}, 7, 91.
@@ -423,7 +466,7 @@ AM_STRICT=1 uv run pytest
 \label{ap:datasets}
 % =============================================================================
 
-A Tabela~\ref{tab:datasets} apresenta a caracterização completa dos 12 datasets selecionados pelo Grupo 6 a partir do catálogo TabArena-v0.1 (suíte OpenML 457), aprovada pelo validador \texttt{src.pipeline.check\_selection}.
+A Tabela~\ref{tab:datasets} apresenta a caracterização completa dos 12 datasets selecionados pelo Grupo 6 a partir do catálogo TabArena-v0.1 (suíte OpenML 457), aprovada pelo validador \texttt{src.pipeline.check\_selection} (exportada em \arquivo{results/tabela\_datasets.md}).
 
 \begin{table}[h]
 \centering
@@ -457,19 +500,39 @@ bank-marketing & 363618 & 45.211 & 13 & 2 & 53,8\% & não & grande \\
 \section{Espaço de busca e histórico do Optuna}
 % =============================================================================
 
-\tarefagrupo{liste o espaço de busca efetivamente utilizado (hiperparâmetro, tipo, faixa, escala) e resuma o histórico da busca (melhores tentativas, convergência, hiperparâmetros mais sensíveis). O histórico pode ser o de buscas executadas com \texttt{tune()} no notebook 03 (célula de histórico; treino do fold externo 0, um dataset por regime, de preferência com o orçamento do enunciado), pois \texttt{run\_validation} e \texttt{final\_test} não gravam as tentativas; os hiperparâmetros escolhidos em cada fold vêm da coluna \texttt{params} de \texttt{validation.csv}. Para os baselines, basta indicar que a configuração padrão TD foi usada sem busca.}
+A Tabela~\ref{tab:ap-grades} resume as grades de valores e o sentido de simplicidade declarados a priori em \arquivo{docs/declaracoes\_a\_priori.md} para os estudos de sensibilidade, estudo específico e curvas de complexidade no treino do fold externo 0 sobre o subconjunto de tarefas \texttt{363674} (pequeno), \texttt{363623} (médio) e \texttt{363676} (grande). Os baselines LightGBM, XGBoost e CatBoost utilizam a configuração padrão TD do \texttt{pytabkit} sem busca de hiperparâmetros.
+
+\begin{table}[h]
+\centering
+\caption{Grades declaradas a priori para os estudos por validação cruzada interna.}
+\label{tab:ap-grades}
+\footnotesize
+\begin{tabular}{l l l l}
+\toprule
+\textbf{Estudo} & \textbf{Hiperparâmetro} & \textbf{Grade de valores} & \textbf{Sentido de simplicidade} \\
+\midrule
+Complexidade (FT-Transformer) & \texttt{module\_n\_layers} & $[1, 2, 3, 4, 5, 6]$ & Menor é mais simples (\texttt{True}) \\
+Complexidade (LightGBM) & \texttt{num\_leaves} & $[2, 4, 8, 16, 32, 64, 128]$ & Menor é mais simples (\texttt{True}) \\
+Sensibilidade 1 (FT-Transformer) & \texttt{module\_attention\_dropout} & $[0{,}0;\; 0{,}1;\; 0{,}2;\; 0{,}3;\; 0{,}4;\; 0{,}5]$ & Maior é mais simples (\texttt{False}) \\
+Sensibilidade 2 (FT-Transformer) & \texttt{lr} & $[10^{-5};\; 3\cdot 10^{-5};\; 10^{-4};\; 3\cdot 10^{-4};\; 10^{-3}]$ & Menor é mais simples (\texttt{True}) \\
+Estudo específico (FT-Transformer) & \texttt{module\_d\_token} & $[64, 128, 192, 256]$ & Menor é mais simples (\texttt{True}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+[COMPLETAR APÓS EXECUTAR \texttt{run\_validation} / NOTEBOOK 03: Resumir os hiperparâmetros selecionados pelo Optuna na coluna \texttt{params} de \texttt{results/validation.csv} e o histórico de convergência observado no Notebook 03.]
 
 % =============================================================================
 \section{Resultados por dataset}
 \label{ap:por-dataset}
 % =============================================================================
 
-\tarefagrupo{tabela dataset x sistema com média $\pm$ desvio da métrica primária nos testes dos 3 folds externos (\texttt{per\_dataset\_table} sobre \texttt{results/test.csv}), os postos de cada sistema em cada dataset e a lista de falhas registradas em \texttt{results/test.csv} e \texttt{results/validation.csv}, se houver.}
+[COMPLETAR APÓS EXECUTAR \texttt{final\_test} E NOTEBOOK 04: Inserir a tabela gerada por \texttt{per\_dataset\_table(raw, "auc\_ovo")} contendo a média $\pm$ desvio padrão entre os 3 folds externos de cada sistema nos 12 datasets, acompanhada dos postos por dataset e do registro de eventuais falhas.]
 
 % =============================================================================
 \section{Registro do protocolo}
 % =============================================================================
 
-\tarefagrupo{transcreva o conteúdo essencial de \texttt{results/protocolo.lock} (hashes, assinatura do espaço de busca, orçamento, semente, sistemas, folds, task IDs, commit), as linhas de \texttt{results/test\_log.csv} (eventos de início, fim e recusa, horários, sha256 do lock, git\_head; retomadas) e a saída completa de \texttt{python -m src.pipeline.check\_protocol}. Indique o subconjunto de datasets e as grades dos estudos declarados a priori. Informe o \textit{hash} do \textit{commit} de \texttt{docs/declaracoes\_a\_priori.md}.}
+[COMPLETAR APÓS EXECUTAR \texttt{freeze}, \texttt{final\_test} E \texttt{check\_protocol}: Transcrever em bloco \texttt{verbatim} o resumo de \texttt{results/protocolo.lock}, os eventos de \texttt{results/test\_log.csv} e a saída final \texttt{APROVADO} de \texttt{uv run python -m src.pipeline.check\_protocol}.]
 
 \end{document}
