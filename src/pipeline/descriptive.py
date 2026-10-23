@@ -139,8 +139,8 @@ def ablation_summary(ablation: pd.DataFrame) -> dict[str, float | int]:
         "mean_default": float(ablation[DEFAULT_SYSTEM].mean()),
         "mean_tuned": float(ablation[TUNED_SYSTEM].mean()),
         "mean_diff": float(ablation["diff"].mean()),
-        "wins": int((ablation["outcome"] == "win").sum()),
-        "ties": int((ablation["outcome"] == "tie").sum()),
-        "losses": int((ablation["outcome"] == "loss").sum()),
+        "wins": (ablation["outcome"] == "win").sum(),
+        "ties": (ablation["outcome"] == "tie").sum(),
+        "losses": (ablation["outcome"] == "loss").sum(),
         "mean_tune_time_s": float(ablation["tune_time_s"].mean()),
     }
