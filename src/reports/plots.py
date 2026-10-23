@@ -1,8 +1,4 @@
-"""Gráficos para o relatório: distribuição por sistema e custo versus desempenho.
-
-As tabelas da comparação descritiva (vitórias, empates e derrotas, posto médio
-e ablação) estão em `src.pipeline.descriptive`.
-"""
+"""Gráficos para o relatório: distribuição por sistema e custo versus desempenho."""
 
 from __future__ import annotations
 
@@ -20,7 +16,25 @@ def boxplot_by_model(
     table: pd.DataFrame, metric: str = "auc_ovo", output: Path | None = None
 ) -> plt.Figure:
     """Boxplot da métrica por sistema (um ponto por dataset), ordenado pela mediana."""
-    raise NotImplementedError("TODO(grupo): converta a tabela para formato longo e desenhe boxplot com os pontos sobrepostos")
+    higher = HIGHER_IS_BETTER.get(metric, True)
+    order = table.median(axis=0).sort_values(ascending=not higher).index.tolist()
+    long_df = table.melt(var_name="model", value_name=metric)
+
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    sns.boxplot(data=long_df, x="model", y=metric, order=order, ax=ax, width=0.5)
+    sns.stripplot(
+        data=long_df, x="model", y=metric, order=order, ax=ax, color="black", alpha=0.6, jitter=0.1
+    )
+    ax.set_xlabel("Sistema")
+    ax.set_ylabel(metric)
+    ax.set_title(f"Distribuição de {metric} por sistema")
+    fig.tight_layout()
+
+    if output is not None:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output, dpi=150, bbox_inches="tight")
+
+    return fig
 
 
 def cost_vs_performance(
@@ -29,9 +43,32 @@ def cost_vs_performance(
     time_col: str = "total_time_s",
     output: Path | None = None,
 ) -> plt.Figure:
-    """Tempo mediano por fold (escala log) versus métrica média, um ponto por sistema.
+    """Tempo mediano por fold (escala log) versus métrica média, um ponto por sistema."""
+    df = ok_results(raw)
+    by_ds = df.groupby(["model", "task_id"], as_index=False)[[metric, time_col]].mean()
+    agg = (
+        by_ds.groupby("model", as_index=False)
+        .agg(metric_mean=(metric, "mean"), time_median=(time_col, "median"))
+    )
 
-    Usa a mediana do tempo entre datasets, pois os tempos variam em ordens de
-    grandeza conforme o tamanho do dataset.
-    """
-    raise NotImplementedError("TODO(grupo): agregue por sistema (média da métrica, mediana do tempo) e desenhe a dispersão em escala log")
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    ax.scatter(agg["time_median"], agg["metric_mean"], s=70)
+    for _, row in agg.iterrows():
+        ax.annotate(
+            str(row["model"]),
+            (float(row["time_median"]), float(row["metric_mean"])),
+            xytext=(5, 5),
+            textcoords="offset points",
+        )
+
+    ax.set_xscale("log")
+    ax.set_xlabel(f"Tempo mediano por fold ({time_col}, escala log)")
+    ax.set_ylabel(f"Média de {metric}")
+    ax.set_title("Custo computacional vs. desempenho")
+    fig.tight_layout()
+
+    if output is not None:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output, dpi=150, bbox_inches="tight")
+
+    return fig

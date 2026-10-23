@@ -35,103 +35,112 @@ def wins_ties_losses(
     higher_is_better: bool = True,
     tolerance: float = 0.0,
 ) -> pd.DataFrame:
-    """Vitórias, empates e derrotas do sistema de referência contra cada outro, dataset a dataset.
+    """Vitórias, empates e derrotas do sistema de referência contra cada outro, dataset a dataset."""
+    if reference not in table.columns:
+        raise ValueError(f"Sistema de referência {reference!r} não está nas colunas de table.")
 
-    Args:
-        table: tabela `dataset x sistema` com UMA medida por dataset (média dos
-            folds externos), por exemplo a saída de `per_dataset`.
-        reference: coluna do sistema de referência (em geral `group_tuned`).
-        higher_is_better: orientação da métrica.
-        tolerance: diferenças com |d| <= tolerance contam como empate.
+    ref_vals = table[reference].to_numpy(dtype=float)
+    rows = []
 
-    Para cada dataset, a diferença orientada é d = referência - outro quando
-    maior é melhor e d = outro - referência quando menor é melhor, de modo que
-    d > 0 sempre favorece a referência.
+    for col in table.columns:
+        if col == reference:
+            continue
+        other_vals = table[col].to_numpy(dtype=float)
+        d = (ref_vals - other_vals) if higher_is_better else (other_vals - ref_vals)
 
-    Regra de empate: um dataset conta como empate quando |d| <= tolerance; com o
-    valor padrão (tolerance = 0.0), só há empate quando as duas médias são
-    exatamente iguais. Vitória exige d > tolerance e derrota, d < -tolerance.
-    Uma tolerância diferente de zero deve ser declarada a priori no relatório.
+        ties = int(np.sum(np.abs(d) <= tolerance))
+        wins = int(np.sum(d > tolerance))
+        losses = int(np.sum(d < -tolerance))
+        mean_diff = float(np.mean(d)) if len(d) > 0 else float("nan")
+        std_diff = float(np.std(d, ddof=1)) if len(d) > 1 else float("nan")
 
-    Returns:
-        DataFrame com uma linha por sistema diferente da referência, na ordem das
-        colunas de `table`, e as colunas:
-            reference (str), other (str),
-            wins (int): datasets com d > tolerance,
-            ties (int): datasets com |d| <= tolerance,
-            losses (int): datasets com d < -tolerance,
-            mean_diff (float): média de d sobre os datasets,
-            std_diff (float): desvio padrão amostral de d (ddof = 1).
-        wins + ties + losses é igual ao número de datasets (linhas de `table`).
-    """
-    raise NotImplementedError("TODO(grupo): compare a coluna de referência com cada outra coluna, dataset a dataset")
+        rows.append(
+            {
+                "reference": reference,
+                "other": col,
+                "wins": wins,
+                "ties": ties,
+                "losses": losses,
+                "mean_diff": mean_diff,
+                "std_diff": std_diff,
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=["reference", "other", "wins", "ties", "losses", "mean_diff", "std_diff"],
+    )
 
 
 def mean_rank_per_dataset(table: pd.DataFrame, higher_is_better: bool = True) -> pd.DataFrame:
-    """Resumo, por sistema, dos postos obtidos em cada dataset.
+    """Resumo, por sistema, dos postos obtidos em cada dataset."""
+    # Em cada linha (dataset), ranqueia os sistemas (1 = melhor, empates = posto médio)
+    ranks = table.rank(axis=1, ascending=not higher_is_better, method="average")
+    best_vals = table.max(axis=1) if higher_is_better else table.min(axis=1)
+    is_first = table.eq(best_vals, axis=0)
 
-    Args:
-        table: tabela `dataset x sistema` com UMA medida por dataset (média dos
-            folds externos), por exemplo a saída de `per_dataset`.
-        higher_is_better: orientação da métrica.
+    rows = []
+    for col in table.columns:
+        col_ranks = ranks[col].to_numpy(dtype=float)
+        rows.append(
+            {
+                "model": str(col),
+                "mean_rank": float(np.mean(col_ranks)),
+                "std_rank": float(np.std(col_ranks, ddof=1)) if len(col_ranks) > 1 else float("nan"),
+                "n_first": int(is_first[col].sum()),
+            }
+        )
 
-    Em cada dataset (linha), os sistemas recebem postos 1, 2, ..., k (1 = melhor);
-    empates recebem o posto médio.
-
-    Returns:
-        DataFrame com uma linha por sistema, ordenado por mean_rank crescente, e
-        as colunas:
-            model (str),
-            mean_rank (float): posto médio sobre os datasets,
-            std_rank (float): desvio padrão amostral dos postos (ddof = 1),
-            n_first (int): número de datasets em que o sistema tem posto 1
-                (empates no primeiro lugar contam para todos os empatados).
-    """
-    raise NotImplementedError("TODO(grupo): ranqueie os sistemas em cada dataset (empates com posto médio) e resuma por sistema")
+    return (
+        pd.DataFrame(rows, columns=["model", "mean_rank", "std_rank", "n_first"])
+        .sort_values("mean_rank", ascending=True, kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def ablation_table(
     raw: pd.DataFrame, metric: str = "auc_ovo", higher_is_better: bool = True
 ) -> pd.DataFrame:
-    """Configuração padrão vs. com busca de hiperparâmetros do modelo do grupo, por dataset.
+    """Configuração padrão vs. com busca de hiperparâmetros do modelo do grupo, por dataset."""
+    models = [DEFAULT_SYSTEM, TUNED_SYSTEM]
+    tbl = per_dataset(raw, metric=metric, models=models).sort_index()
 
-    Args:
-        raw: resultados da avaliação final no formato de `results/test.csv`
-            (uma linha por dataset, fold externo e sistema).
-        metric: métrica comparada.
-        higher_is_better: orientação da métrica.
+    diff = (
+        tbl[TUNED_SYSTEM] - tbl[DEFAULT_SYSTEM]
+        if higher_is_better
+        else tbl[DEFAULT_SYSTEM] - tbl[TUNED_SYSTEM]
+    )
+    outcome = np.where(diff > 0, "win", np.where(diff < 0, "loss", "tie"))
 
-    Usa apenas linhas com status "ok" e apenas datasets em que `group_default` e
-    `group_tuned` concluíram todos os folds externos (regra de `per_dataset`).
-    A medida de cada sistema em um dataset é a média dos folds externos.
+    df_ok = ok_results(raw)
+    tuned_ok = df_ok[
+        (df_ok["model"] == TUNED_SYSTEM) & (df_ok["task_id"].isin(tbl.index))
+    ]
+    tune_times = tuned_ok.groupby("task_id")["tune_time_s"].mean()
 
-    Returns:
-        DataFrame indexado por task_id (ordem crescente), uma linha por dataset,
-        com as colunas:
-            group_default (float), group_tuned (float): média da métrica nos folds;
-            diff (float): diferença orientada, com diff > 0 favorecendo a versão
-                com busca (group_tuned - group_default quando maior é melhor e
-                group_default - group_tuned quando menor é melhor);
-            outcome (str): "win" (diff > 0), "tie" (diff == 0) ou "loss" (diff < 0),
-                do ponto de vista de group_tuned;
-            tune_time_s (float): tempo médio de busca de group_tuned nos folds.
-    """
-    raise NotImplementedError("TODO(grupo): monte a tabela por dataset com per_dataset, a diferença orientada e o tempo de busca")
+    out = pd.DataFrame(
+        {
+            DEFAULT_SYSTEM: tbl[DEFAULT_SYSTEM].astype(float),
+            TUNED_SYSTEM: tbl[TUNED_SYSTEM].astype(float),
+            "diff": diff.astype(float),
+            "outcome": outcome,
+            "tune_time_s": tune_times.reindex(tbl.index).astype(float),
+        },
+        index=tbl.index,
+    )
+    out.index.name = "task_id"
+    return out
 
 
 def ablation_summary(ablation: pd.DataFrame) -> dict[str, float | int]:
-    """Resumo da ablação sobre os datasets.
-
-    Args:
-        ablation: saída de `ablation_table`.
-
-    Returns:
-        Dicionário com:
-            n_datasets (int): número de datasets comparados;
-            mean_default (float), mean_tuned (float): média, sobre os datasets,
-                das colunas group_default e group_tuned;
-            mean_diff (float): média de diff (> 0 favorece a versão com busca);
-            wins (int), ties (int), losses (int): contagens de outcome;
-            mean_tune_time_s (float): média de tune_time_s sobre os datasets.
-    """
-    raise NotImplementedError("TODO(grupo): agregue as colunas da ablação sobre os datasets")
+    """Resumo da ablação sobre os datasets."""
+    return {
+        "n_datasets": len(ablation),
+        "mean_default": float(ablation[DEFAULT_SYSTEM].mean()),
+        "mean_tuned": float(ablation[TUNED_SYSTEM].mean()),
+        "mean_diff": float(ablation["diff"].mean()),
+        "wins": int((ablation["outcome"] == "win").sum()),
+        "ties": int((ablation["outcome"] == "tie").sum()),
+        "losses": int((ablation["outcome"] == "loss").sum()),
+        "mean_tune_time_s": float(ablation["tune_time_s"].mean()),
+    }

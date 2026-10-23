@@ -1,19 +1,4 @@
-"""Análise dos resultados por regime de dataset.
-
-Regimes considerados (metadados em `data.load_tabarena.catalog()`):
-    - regime_size: pequeno (n < 2.500), médio (2.500 <= n < 10.000), grande (n >= 10.000)
-    - problem: binário vs. multiclasse
-    - regime_cat_share: baixa (< 25% de atributos categóricos) vs. alta (>= 25%)
-    - regime_missing: com vs. sem valores ausentes
-
-A análise por regime usa a tabela da avaliação final (`results/test.csv`,
-gerada por `final_test` após o congelamento) e é descritiva (poucos datasets
-por célula); não deve retroalimentar escolhas do modelo. O limiar de 25%
-para a proporção categórica é uma convenção da disciplina;
-discuta no relatório a sensibilidade das conclusões a esse limiar. Células com
-poucos datasets (coluna `n_datasets`) devem ser interpretadas como evidência
-descritiva, não como generalização.
-"""
+"""Análise dos resultados por regime de dataset."""
 
 from __future__ import annotations
 
@@ -43,27 +28,36 @@ def aggregate_by_regime(
     metadata: pd.DataFrame,
     regime_col: str,
 ) -> pd.DataFrame:
-    """Média, desvio padrão amostral (ddof = 1) e número de datasets por (valor do regime, sistema).
+    """Média, desvio padrão amostral (ddof = 1) e número de datasets por (valor do regime, sistema)."""
+    if regime_col not in REGIME_COLUMNS:
+        raise ValueError(f"Coluna de regime inválida: {regime_col!r}. Use uma de {REGIME_COLUMNS}.")
 
-    Colunas de saída: <regime_col>, model, mean, std e n_datasets. Células com um
-    único dataset têm std = NaN.
+    long_df = (
+        table.reset_index()
+        .melt(id_vars=["task_id"], var_name="model", value_name="score")
+        .merge(metadata[["task_id", regime_col]], on="task_id", how="inner")
+    )
 
-    Args:
-        table: tabela `dataset x sistema` (índice task_id), por exemplo a saída
-            de `src.pipeline.results.per_dataset`.
-        metadata: saída de `regime_metadata`.
-        regime_col: uma das colunas de REGIME_COLUMNS.
-    """
-    raise NotImplementedError("TODO(grupo): junte a tabela (formato longo) aos metadados e agregue média, desvio e contagem")
+    out = (
+        long_df.groupby([regime_col, "model"], as_index=False)
+        .agg(
+            mean=("score", "mean"),
+            std=("score", lambda s: float(s.std(ddof=1)) if len(s) > 1 else float("nan")),
+            n_datasets=("task_id", "nunique"),
+        )
+    )
+    out["n_datasets"] = out["n_datasets"].astype(int)
+    return out[[regime_col, "model", "mean", "std", "n_datasets"]]
 
 
 def rank_by_regime(
     table: pd.DataFrame, metadata: pd.DataFrame, regime_col: str, higher_is_better: bool = True
 ) -> pd.DataFrame:
-    """Posto médio dos sistemas dentro de cada valor do regime.
+    """Posto médio dos sistemas dentro de cada valor do regime."""
+    if regime_col not in REGIME_COLUMNS:
+        raise ValueError(f"Coluna de regime inválida: {regime_col!r}. Use uma de {REGIME_COLUMNS}.")
 
-    Ranqueia cada dataset (1 = melhor, empates com posto médio) e agrega como em
-    `aggregate_by_regime`. Colunas de saída: <regime_col>, model, mean_rank,
-    std_rank e n_datasets.
-    """
-    raise NotImplementedError("TODO(grupo): ranqueie cada dataset (1 = melhor) e agregue os postos por regime")
+    ranks = table.rank(axis=1, ascending=not higher_is_better, method="average")
+    ranks.index.name = "task_id"
+    agg = aggregate_by_regime(ranks, metadata, regime_col)
+    return agg.rename(columns={"mean": "mean_rank", "std": "std_rank"})
