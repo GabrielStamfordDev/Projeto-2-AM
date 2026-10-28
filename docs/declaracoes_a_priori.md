@@ -19,16 +19,18 @@ Este arquivo registra as decisões que o Grupo 6 fixa antes de qualquer resultad
 
 ## 2. Espaço de busca (`search_space` em `src/models/group_model.py`)
 
-Baseado estritamente na Tabela 13 — Conjunto (A) (Apêndice E.2, pág. 18) do artigo original de Gorishniy et al. (2021), com `module_d_token` discretizado em passo 8 para manter divisibilidade exata pelo número fixo de cabeças de atenção (`module_n_heads = 8`):
+Baseado na Tabela 13 — Conjunto (A) (Apêndice E.2, pág. 18) do artigo original de Gorishniy et al. (2021), com duas adaptações técnicas de implementação para compatibilidade com o `pytabkit` e com a assinatura determinística do Optuna:
+1. `module_d_token` discretizado em passo 8 (`step=8`) no intervalo `[64, 512]` para garantir divisibilidade exata pelo número fixo de cabeças de atenção (`module_n_heads = 8`);
+2. `module_residual_dropout` amostrado diretamente na distribuição uniforme contínua `[0.0, 0.2]`, simplificando a distribuição mista `{0.0, Uniform[0.0, 0.2]}` descrita no artigo original para evitar parâmetros condicionais auxiliares no amostrador TPE e em `search_space_signature`.
 
-| Hiperparâmetro | Tipo | Faixa | Escala | Fonte |
+| Hiperparâmetro | Tipo | Faixa | Escala | Fonte / Adaptação |
 |---|---|---|---|---|
 | `module_n_layers` | inteiro | `[1, 4]` | linear | Gorishniy et al. (2021), Tabela 13 (A) |
-| `module_d_token` | inteiro (passo 8) | `[64, 512]` (`step=8`) | linear | Gorishniy et al. (2021), Tabela 13 (A) (múltiplo de `n_heads=8`) |
+| `module_d_token` | inteiro (passo 8) | `[64, 512]` (`step=8`) | linear | Gorishniy et al. (2021), Tabela 13 (A) (adaptado com `step=8` para `n_heads=8`) |
 | `module_d_ffn_factor` | real | `[2/3, 8/3]` | linear | Gorishniy et al. (2021), Tabela 13 (A) |
 | `module_attention_dropout` | real | `[0.0, 0.5]` | linear | Gorishniy et al. (2021), Tabela 13 (A) |
 | `module_ffn_dropout` | real | `[0.0, 0.5]` | linear | Gorishniy et al. (2021), Tabela 13 (A) |
-| `module_residual_dropout` | real | `[0.0, 0.2]` | linear | Gorishniy et al. (2021), Tabela 13 (A) |
+| `module_residual_dropout` | real | `[0.0, 0.2]` | linear | Adaptado de Gorishniy et al. (2021), Tabela 13 (A) (`{0, U[0, 0.2]}` $\to$ `U[0.0, 0.2]`) |
 | `lr` | real | `[1e-5, 1e-3]` | log | Gorishniy et al. (2021), Tabela 13 (A) |
 | `optimizer_weight_decay` | real | `[1e-6, 1e-3]` | log | Gorishniy et al. (2021), Tabela 13 (A) |
 

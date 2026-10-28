@@ -53,7 +53,9 @@ def build_group_model(seed: int = 42, **params: Any) -> ImputedClassifier:
 
 
 def search_space(trial: optuna.Trial) -> dict[str, Any]:
-    """Espaço de busca do FT-Transformer estritamente baseado na Tabela 13 (A) de Gorishniy et al. (2021)."""
+    """Espaço de busca do FT-Transformer baseado na Tabela 13 (A) de Gorishniy et al. (2021),
+    com adaptações em module_d_token (step=8) e module_residual_dropout (faixa contínua [0.0, 0.2]).
+    """
     return {
         "module_n_layers": trial.suggest_int("module_n_layers", 1, 4),
         "module_d_token": trial.suggest_int("module_d_token", 64, 512, step=8),
