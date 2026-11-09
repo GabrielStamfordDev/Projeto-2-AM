@@ -16,6 +16,10 @@ import numpy as np
 import pandas as pd
 
 
+from src.pipeline.evaluate import HIGHER_IS_BETTER
+from src.pipeline.overfitting import select_complexity
+
+
 def plot_validation_curve(
     curve: pd.DataFrame,
     metric: str = "auc_ovo",
@@ -39,9 +43,9 @@ def plot_validation_curve(
     )
 
     x_vals = stats["value"].to_numpy()
-    fig, ax = plt.subplots(figsize=(7, 4.5))
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
 
-    ax.plot(x_vals, stats["tr_mean"], marker="o", label="Treino")
+    ax.plot(x_vals, stats["tr_mean"], marker="o", label="Treino (média ± 1 EP)")
     ax.fill_between(
         x_vals,
         stats["tr_mean"] - stats["tr_se"],
@@ -57,13 +61,51 @@ def plot_validation_curve(
         alpha=0.2,
     )
 
+    simpler_is_lower = bool(curve.attrs.get("simpler_is_lower", True))
+    hib = bool(curve.attrs.get("higher_is_better", HIGHER_IS_BETTER.get(metric, True)))
+    try:
+        best_val = curve.attrs.get(
+            "best",
+            select_complexity(curve, metric, "best", simpler_is_lower=simpler_is_lower, higher_is_better=hib),
+        )
+        one_se_val = curve.attrs.get(
+            "one_se",
+            select_complexity(curve, metric, "1se", simpler_is_lower=simpler_is_lower, higher_is_better=hib),
+        )
+        best_row = stats[stats["value"] == best_val].iloc[0]
+        threshold = float(best_row["va_mean"] - best_row["va_se"]) if hib else float(best_row["va_mean"] + best_row["va_se"])
+        ax.axhline(
+            threshold,
+            color="dimgray",
+            linestyle=":",
+            linewidth=1.2,
+            label=f"Limiar 1 EP ({threshold:.4f})",
+        )
+        ax.axvline(
+            best_val,
+            color="tab:green",
+            linestyle="--",
+            linewidth=1.4,
+            label=f"Melhor média (best = {best_val})",
+        )
+        ax.axvline(
+            one_se_val,
+            color="tab:red",
+            linestyle="-.",
+            linewidth=1.4,
+            label=f"Regra de 1 EP (1se = {one_se_val})",
+        )
+    except Exception:
+        pass
+
     if log_x:
         ax.set_xscale("log")
 
     ax.set_xlabel(param_name)
     ax.set_ylabel(metric)
-    ax.set_title(f"Curva de validação ({param_name})")
-    ax.legend()
+    title = curve.attrs.get("title", f"Curva de validação ({param_name})")
+    ax.set_title(title)
+    ax.legend(fontsize=8.5, loc="best")
     fig.tight_layout()
 
     if output is not None:

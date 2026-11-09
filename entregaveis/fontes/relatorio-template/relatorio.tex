@@ -242,10 +242,15 @@ Nenhum estudo diagnóstico de desenvolvimento (lacuna treino-validação, curvas
 \subsubsection*{Tópico 3 — Curvas de complexidade e regra de 1 erro padrão}
 
 \paragraph{Pergunta 2. Nas curvas de complexidade, a partir de que valor a validação deixa de melhorar enquanto o treino continua melhorando? Esse ponto muda entre regimes de tamanho?}
-[COMPLETAR APÓS ANÁLISE DO TÓPICO 3 DO NOTEBOOK 05.]
+\paragraph{Pergunta 2. Nas curvas de complexidade, a partir de que valor a validação deixa de melhorar enquanto o treino continua melhorando? Esse ponto muda entre regimes de tamanho?}
+Sim, o ponto de inflexão em que a validação estabiliza ou passa a degradar enquanto o desempenho de treino continua crescendo depende fortemente da família de modelos e do regime de tamanho amostral (Tabela~\ref{tab:curvas}):
+\begin{itemize}[leftmargin=1.2em]
+    \item \textbf{FT-Transformer (\texttt{module\_n\_layers} $\in \{1, 2, 3, 4, 5, 6\}$):} Nos regimes \textbf{médio (\texttt{363623}, \texttt{churn})} e \textbf{grande (\texttt{363676}, \texttt{heloc})}, a validação atinge seu pico em $\texttt{module\_n\_layers} = 2$ ($\approx 0{,}907$ em \texttt{churn} e $\approx 0{,}795$ em \texttt{heloc}) e deixa de melhorar a partir de $3$ camadas, ao passo que a curva de treino segue subindo em \texttt{churn} (de $0{,}935$ em $1$ camada até $0{,}978$ em $6$ camadas) e atinge seu pico em $4$ camadas em \texttt{heloc} ($0{,}832$), abrindo a lacuna de sobreajuste. Já no regime \textbf{pequeno (\texttt{363674}, \texttt{hazelnut}, $n_{\text{train}} \approx 1.067$)}, o fenômeno inverte-se devido à parada antecipada (\textit{early stopping}): de $1$ a $4$ camadas, tanto o treino quanto a validação permanecem estagnados próximo ao acaso ($\approx 0{,}44$--$0{,}54$, sem lacuna entre si), e apenas em $5$ e $6$ camadas a maior parametrização altera a dinâmica inicial de otimização o suficiente para elevar ambas as curvas a $\approx 0{,}638$--$0{,}643$ (ainda em regime de subajuste frente aos $\approx 0{,}955$ dos GBDTs).
+    \item \textbf{LightGBM (\texttt{num\_leaves} $\in \{2, 4, 8, 16, 32, 64, 128\}$):} Nos regimes \textbf{pequeno (\texttt{hazelnut})} e \textbf{médio (\texttt{churn})}, o ganho substancial de validação ocorre na transição de $2$ para $4$ folhas ($0{,}928 \to 0{,}953$ e $0{,}856 \to 0{,}891$, respectivamente), atingindo o máximo numérico em $\texttt{num\_leaves} = 16$ ($0{,}955$ e $0{,}895$) e formando um platô horizontal de $16$ a $128$ folhas enquanto a AUC OvO de treino satura próximo de $0{,}986$--$0{,}996$. No regime \textbf{grande (\texttt{heloc})}, cuja fronteira de decisão de risco de crédito é mais ruidosa, o ponto ótimo desloca-se para árvores ainda mais rasas: a validação atinge o máximo em $\texttt{num\_leaves} = 4$ ($\approx 0{,}797$) e declina gradualmente a partir de $8$ folhas ($\to 0{,}788$ em $\ge 32$ folhas), enquanto o treino dispara de $0{,}802$ ($2$ folhas) para $0{,}918$ ($32$ folhas).
+\end{itemize}
 
 \paragraph{Pergunta 3. A regra de 1 erro padrão escolhe um valor diferente da melhor média? Que vantagem tem escolher o modelo mais simples dentro de 1 EP (Breiman et al., 1984)? O valor escolhido está dentro do espaço de busca declarado em \texttt{search\_space}?}
-[COMPLETAR APÓS ANÁLISE DO TÓPICO 3 DO NOTEBOOK 05.]
+Em \textbf{todas as seis curvas analisadas} (três regimes $\times$ dois modelos, Tabela~\ref{tab:curvas}), a regra de 1 erro padrão (\texttt{"1se"}) selecionou um valor estritamente mais simples do que a regra da melhor média (\texttt{"best"}): no FT-Transformer, reduziu $\texttt{module\_n\_layers}$ de $2 \to 1$ nos regimes médio (\texttt{churn}) e grande (\texttt{heloc}) e de $6 \to 5$ no regime pequeno (\texttt{hazelnut}); no LightGBM, reduziu $\texttt{num\_leaves}$ de $16 \to 4$ nos regimes pequeno e médio e de $4 \to 2$ no regime grande. Conforme demonstrado por Breiman et al.\ (1984) e Hastie, Tibshirani e Friedman (2009, Seção 7.10), quando a curva de validação apresenta um platô suave, variações inferiores a um erro padrão amostral ($\text{EP}(v^\star) = s(v^\star)/\sqrt{K}$) são estatisticamente indistinguíveis do ruído de particionamento dos $K=3$ folds internos; escolher a configuração mais parcimoniosa cujo desempenho médio satisfaz $\bar{m}(v) \ge \bar{m}(v^\star) - \text{EP}(v^\star)$ reduz simultaneamente a variância do estimador (mitigando o risco de memorização de ruído em dados futuros) e o custo computacional de treinamento e inferência, sem perda estatisticamente significativa de acurácia discriminativa. Quanto à aderência ao espaço de busca declarado a priori em \texttt{search\_space} ($\texttt{module\_n\_layers} \in [1, 4]$), os valores escolhidos pela regra de 1 EP nos regimes médio e grande ($1 \in [1, 4]$, assim como suas melhores médias $2 \in [1, 4]$) situam-se integralmente \textbf{dentro da faixa declarada}, enquanto no regime pequeno (\texttt{hazelnut}) o valor $5$ situa-se fora do intervalo $[1, 4]$ em decorrência da instabilidade de convergência sob amostra reduzida — observação diagnóstica que, em estrita obediência ao protocolo de teste selado, não altera o espaço de busca nem o \arquivo{protocolo.lock}.
 
 \subsubsection*{Tópico 4 — Erros por classe na validação interna}
 
@@ -288,12 +293,12 @@ group\_tuned (validação otimista) & 27 & 0,7498 & 0,7310 & 0,0188 & 0,0271 \\
 \toprule
 \textbf{Dataset} & \textbf{Regime} & \textbf{Modelo} & \textbf{Hiperparâmetro (grade)} & \textbf{Melhor} & \textbf{1 EP} & \textbf{Na faixa?} \\
 \midrule
-hazelnut-spread (363674) & pequeno & FT-Transformer & module\_n\_layers (1 a 6) & [v] & [v] & [sim/não] \\
-hazelnut-spread (363674) & pequeno & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
-churn (363623) & médio & FT-Transformer & module\_n\_layers (1 a 6) & [v] & [v] & [sim/não] \\
-churn (363623) & médio & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
-heloc (363676) & grande & FT-Transformer & module\_n\_layers (1 a 6) & [v] & [v] & [sim/não] \\
-heloc (363676) & grande & LightGBM & num\_leaves (2 a 128) & [v] & [v] & N/A \\
+hazelnut-spread (363674) & pequeno & FT-Transformer & module\_n\_layers (1 a 6) & 6 & 5 & não ($5 \notin [1, 4]$) \\
+hazelnut-spread (363674) & pequeno & LightGBM & num\_leaves (2 a 128) & 16 & 4 & N/A \\
+churn (363623) & médio & FT-Transformer & module\_n\_layers (1 a 6) & 2 & 1 & sim ($1 \in [1, 4]$) \\
+churn (363623) & médio & LightGBM & num\_leaves (2 a 128) & 16 & 4 & N/A \\
+heloc (363676) & grande & FT-Transformer & module\_n\_layers (1 a 6) & 2 & 1 & sim ($1 \in [1, 4]$) \\
+heloc (363676) & grande & LightGBM & num\_leaves (2 a 128) & 4 & 2 & N/A \\
 \bottomrule
 \end{tabular}
 \end{table}
