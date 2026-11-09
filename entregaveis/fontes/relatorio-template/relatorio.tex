@@ -213,7 +213,9 @@ Como o estimador \texttt{FTT\_D\_Classifier} possui interface compatível com \t
     \item \textbf{Estudo Específico do Modelo (\texttt{module\_d\_token} -- Dimensão do Feature Tokenizer):} Avaliou-se a grade $\{64, 128, 192, 256\}$ (\texttt{simpler\_is\_lower = True}), que governa a largura das representações vetoriais $T_j \in \mathbb{R}^d$ geradas pelo \textit{Feature Tokenizer} para cada atributo da tabela.
 \end{enumerate}
 
-[COMPLETAR APÓS RODAR NOTEBOOK 03: Comentar em 1 parágrafo os valores de AUC OvO de treino e validação observados nas grades de \texttt{module\_attention\_dropout}, \texttt{lr} e \texttt{module\_d\_token}.]
+No Estudo Específico (\texttt{module\_d\_token}), observou-se no dataset \texttt{hazelnut-spread-contaminant-detection} ($n=2.400$) que as perdas de treino (\textit{train\_loss}) e validação (\textit{valid\_loss}) convergiram rapidamente entre a 2ª e a 4ª época em todas as dimensões, estabilizando a \textit{valid\_loss} em torno de $0{,}689$--$0{,}693$ com acurácia de validação oscilando entre $0{,}4554$ e $0{,}5446$. O acionamento precoce do \textit{checkpoint} pelo \textit{early stopping} em épocas iniciais indica que a alteração isolada da dimensão do token não foi suficiente para superar o alto viés efetivo decorrente do tamanho amostral reduzido no fold interno.
+
+Nos Estudos de Sensibilidade, o comportamento da regularização nos mapas de atenção (\texttt{module\_attention\_dropout}) e da taxa de aprendizado (\texttt{lr}) exibiu dinâmica análoga: a variação do dropout de $0{,}0$ a $0{,}5$ manteve a perda de validação estagnada na faixa de $0{,}689$, enquanto taxas de aprendizado mais elevadas ($10^{-3}$) aceleraram a convergência inicial sem picos de instabilidade, mas sofrendo interrupção precoce por estabilização da métrica de validação. Esse comportamento confirma que testes univariados mantendo os demais hiperparâmetros fixos têm alcance limitado em redes profundas tabulares, justificando a otimização conjunta de hiperparâmetros via Optuna na fase de validação do pipeline.
 
 \subsection{Estudo de overfitting e viés-variância}
 O estudo de sobreajuste e compromisso viés-variância foi conduzido exclusivamente sobre os dados da fase de desenvolvimento (\arquivo{results/validation.csv}, \arquivo{results/validation\_train.csv} e predições de validação interna em \arquivo{results/preds\_val/}), seguindo o roteiro de \arquivo{notebooks/05\_overfitting.ipynb}:
@@ -241,7 +243,6 @@ Nenhum estudo diagnóstico de desenvolvimento (lacuna treino-validação, curvas
 
 \subsubsection*{Tópico 3 — Curvas de complexidade e regra de 1 erro padrão}
 
-\paragraph{Pergunta 2. Nas curvas de complexidade, a partir de que valor a validação deixa de melhorar enquanto o treino continua melhorando? Esse ponto muda entre regimes de tamanho?}
 \paragraph{Pergunta 2. Nas curvas de complexidade, a partir de que valor a validação deixa de melhorar enquanto o treino continua melhorando? Esse ponto muda entre regimes de tamanho?}
 Sim, o ponto de inflexão em que a validação estabiliza ou passa a degradar enquanto o desempenho de treino continua crescendo depende fortemente da família de modelos e do regime de tamanho amostral (Tabela~\ref{tab:curvas}):
 \begin{itemize}[leftmargin=1.2em]
