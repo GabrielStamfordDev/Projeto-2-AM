@@ -48,9 +48,14 @@ As faixas não usam os resultados por dataset do leaderboard do TabArena nem os 
 ## 4. Subconjunto de datasets dos estudos
 
 Os estudos diagnósticos por validação cruzada interna (sensibilidade, estudo específico e curvas de complexidade/overfitting) serão executados no treino do fold externo **`OUTER_FOLD = 0`** sobre **3 datasets representativos (1 por regime de tamanho)**:
-- **Regime Pequeno:** `363674` (`hazelnut-spread-contaminant-detection`, $n = 2.400$, $p = 30$, binário)
-- **Regime Médio:** `363623` (`churn`, $n = 5.000$, $p = 19$, binário)
-- **Regime Grande:** `363676` (`heloc`, $n = 10.459$, $p = 23$, binário)
+- **Regime Pequeno:** `363674` (`hazelnut-spread-contaminant-detection`, $n = 2.400$, $p = 30$, $0$ categóricos, binário balanceado: $1.200$ vs. $1.200$)
+- **Regime Médio:** `363623` (`churn`, $n = 5.000$, $p = 19$, $4$ categóricos, binário desbalanceado: $707$ vs. $4.293$)
+- **Regime Grande:** `363676` (`heloc`, $n = 10.459$, $p = 23$, $0$ categóricos, binário quase balanceado: $5.000$ vs. $5.459$)
+
+**Justificativa a priori da escolha do subconjunto:**
+1. **Isolamento do efeito do tamanho amostral ($n$) entre regimes:** Os três datasets possuem dimensionalidade de atributos semelhante e moderada ($p \in \{19, 23, 30\}$), permitindo comparar a evolução das curvas de complexidade e do compromisso viés-variância do pequeno ($n = 2.400$) ao grande porte ($n = 10.459$) sem confundir o efeito do número de instâncias $n$ com variações bruscas na largura da sequência de tokens $p$.
+2. **Viabilidade computacional nas grades profundas de atenção:** Como a curva de complexidade avalia `module_n_layers` até $6$ blocos Transformer em 3 folds internos, manter $p \le 30$ evita o gargalo quadrático $\mathcal{O}(p^2)$ da autoatenção multi-cabeça que ocorreria em bases de maior dimensionalidade do catálogo (como `NATICUSdroid`, $p = 86$, ou `polish_companies_bankruptcy`, $p = 64$), mantendo o tempo de execução compatível com CPU.
+3. **Contraste de balanceamento de classes e tipos de atributos para a análise de erros por classe:** A combinação contrasta bases balanceadas puramente numéricas (`363674` e `363676`) com uma base heterogênea (numérica + categórica) e fortemente desbalanceada (`363623` / `churn`, na qual a classe minoritária representa apenas $\approx 14{,}1\%$ das instâncias), oferecendo condições ideais para investigar a degradação de *recall* em classes raras e seu reflexo no G-Mean versus AUC OvO (Seção 4 do Notebook 05).
 
 ## 5. Grades dos estudos e sentido de simplicidade
 
@@ -69,4 +74,8 @@ Os estudos diagnósticos por validação cruzada interna (sensibilidade, estudo 
 
 ## 7. Regras de subamostragem ou de contexto (se houver)
 
-Nenhuma subamostragem adicional dentro do estimador do grupo além da subamostragem estratificada padrão do protocolo na validação cruzada interna e na busca de hiperparâmetros (`tune_max_samples = 10_000`).
+- **Ausência de limite de contexto ou subamostragem interna no estimador:** Diferentemente de modelos baseados em aprendizado em contexto (*In-Context Learning*, como TabPFN, TabICL e TabDPT), o FT-Transformer (`pytabkit.FTT_D_Classifier`) é uma rede neural paramétrica treinada por gradiente estocástico (`AdamW`) em *mini-batches*. Por isso, o estimador não impõe janela máxima de contexto sobre o número de exemplos e não realiza subamostragem extra dentro de `build_group_model`.
+- **Subamostragem padrão do protocolo experimental:** Aplica-se exclusivamente a regra padrão da infraestrutura da disciplina (`src/pipeline/cv_grid.py`, `src/pipeline/tune.py` e `src/pipeline/run_validation.py`):
+  1. **Na busca de hiperparâmetros (`tune`) e na CV interna de desenvolvimento (`run_validation` e `cv_grid`):** quando o conjunto de treino de um fold externo excede `tune_max_samples = 10_000` instâncias (caso do regime grande, como `bank-marketing` com $n = 45.211$), utiliza-se uma subamostra estratificada de `10.000` instâncias (`stratified_subsample`, `seed = 42`) antes de gerar os 3 folds internos.
+  2. **Na medição de desempenho no treino interno (`validation_train.csv`):** o estimador já ajustado no fold interno é avaliado sobre uma subamostra estratificada de até `train_eval_max = 2_000` instâncias do próprio treino interno (`seed = 42`), conforme implementado em `run_validation.py`.
+  3. **No ajuste final de teste (`final_test`):** após a seleção dos hiperparâmetros, o estimador final de cada sistema é ajustado (`fit`) sobre a totalidade ($100\%$) dos índices de treino do fold externo oficial, sem truncamento de amostras.

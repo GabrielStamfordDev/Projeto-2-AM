@@ -107,7 +107,8 @@ def plot_confusion(table: pd.DataFrame, output: Path | None = None) -> plt.Figur
     ax.set_yticks(range(len(classes_row)), labels=classes_row)
     ax.set_xlabel("Classe prevista")
     ax.set_ylabel("Classe verdadeira")
-    ax.set_title("Matriz de confusão (validação interna)")
+    title = table.attrs.get("title", "Matriz de confusão (validação interna)")
+    ax.set_title(title)
 
     is_int = np.all(np.equal(np.mod(mat, 1), 0))
     thresh = (mat.max() + mat.min()) / 2.0 if mat.size else 0.0
