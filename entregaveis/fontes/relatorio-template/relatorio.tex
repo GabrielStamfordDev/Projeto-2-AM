@@ -10,6 +10,20 @@
 \usepackage{lmodern}
 \usepackage{amsmath}
 \usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing,positioning}
+\definecolor{cinazul}{RGB}{0, 51, 102}
+\definecolor{azulclaro}{RGB}{204, 224, 245}
+\definecolor{cinzaescuro}{RGB}{90, 90, 90}
+\definecolor{laranja}{RGB}{204, 102, 0}
+\definecolor{verdeescuro}{RGB}{0, 102, 51}
+\tikzset{
+    bloco/.style={minimum height=0.55cm, minimum width=1.5cm, draw=white, line width=0.8pt, inner sep=0pt, font=\scriptsize},
+    treino/.style={bloco, fill=azulclaro, text=cinazul},
+    teste/.style={bloco, fill=cinzaescuro, text=white},
+    etapa/.style={draw=#1, line width=0.8pt, fill=#1!7, rounded corners=2pt, text width=3.3cm, align=center, inner sep=4pt, minimum height=2.5cm, font=\scriptsize},
+    seta/.style={-{Stealth[length=2.2mm]}, thick, draw=black!70}
+}
 \sloppy
 
 \hypersetup{pdftitle={Relatório Final: Projeto de Aprendizagem de Máquina (IF699, graduação), 2026.2}}
@@ -109,6 +123,9 @@ Seja $n$ o número de instâncias, $k$ o número de atributos (tokens), $d$ a di
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Complexidade por instância (forward/backward pass):} O módulo \textit{Feature Tokenizer} possui custo linear $\mathcal{O}(k \cdot d)$. Em cada um dos $L$ blocos Transformer, o cálculo da matriz de autoatenção entre os $k + 1$ tokens exige tempo $\mathcal{O}(k^2 \cdot d + k \cdot d^2)$ e memória $\mathcal{O}(n_{\text{heads}} \cdot k^2 + k \cdot d)$ por amostra. Portanto, para um lote de tamanho $B$ ao longo de $E$ épocas sobre $n$ instâncias, o custo de treinamento é $\mathcal{O}\left(E \cdot n \cdot L \cdot (k^2 d + k d^2)\right)$.
     \item \textbf{Implicação prática da dependência quadrática em $k$:} Enquanto para um número moderado de colunas ($k \le 100$) o termo $\mathcal{O}(k \cdot d^2)$ domina e o treino é viável, quando o número de atributos cresce para a casa dos milhares ($k > 1.500$), o termo quadrático $\mathcal{O}(k^2 \cdot d)$ provoca explosão no tempo de época e no consumo de memória de vídeo (VRAM/RAM). Essa propriedade fundamenta diretamente a exclusão a priori das bases \texttt{Bioresponse} ($k = 1.776$) e \texttt{hiva\_agnostic} ($k = 1.617$) na seleção de datasets deste estudo.
+    \item \textbf{Inferência:} um único \textit{forward pass} por instância, com custo $\mathcal{O}\left(L \cdot (k^2 d + k d^2)\right)$ e memória dominada pelos mapas de atenção $\mathcal{O}(B \cdot n_{\text{heads}} \cdot k^2)$ por lote.
+    \item \textbf{Tempos medidos na fase de desenvolvimento:} em \arquivo{results/validation.csv} (GPU NVIDIA T4 no Google Colab), a soma dos tempos registrados foi de $17.385{,}6$~s de busca (36 folds externos de \texttt{group\_tuned}), $4.343{,}7$~s de treino e $43{,}5$~s de predição (todos os sistemas e folds internos), totalizando $\approx 362{,}9$~min. O tempo efetivo de busca cresce com o regime: nenhum dos 12 folds externos do regime pequeno atingiu o limite de 600~s ($86{,}4$--$481{,}2$~s), contra 9 de 12 no médio e 12 de 12 no grande (máximo de $726{,}1$~s), o que é coerente com o custo linear em $n$ e quadrático em $d$ quando o Optuna amostra embeddings largos.
+    \item \textbf{Pico de memória e hardware:} [COMPLETAR: pico de VRAM/RAM observado no Colab durante \texttt{final\_test} (ex.: \texttt{torch.cuda.max\_memory\_allocated()} ou \texttt{nvidia-smi}) e o dataset em que ocorreu; GPU NVIDIA T4 16~GB, RAM do ambiente Colab].
 \end{itemize}
 
 \subsection{Posicionamento na literatura}
@@ -120,6 +137,8 @@ O comportamento da arquitetura FT-Transformer no estimador \texttt{FTT\_D\_Class
 Na variante \texttt{group\_default}, adotam-se os hiperparâmetros padrão definidos na Tabela 12 (Apêndice E.2) de Gorishniy et al. (2021), já incorporados nativamente em \texttt{FTT\_D\_Classifier}: 3 blocos Transformer (\texttt{module\_n\_layers = 3}), dimensão de token \texttt{module\_d\_token = 192}, 8 cabeças de atenção fixas (\texttt{module\_n\_heads = 8}), ativação ReGLU com fator de expansão \texttt{module\_d\_ffn\_factor = 4/3}, \texttt{module\_attention\_dropout = 0.2}, \texttt{module\_ffn\_dropout = 0.1}, \texttt{module\_residual\_dropout = 0.0}, pré-normalização ativa (\texttt{module\_prenormalization = True}), vieses de atributos ativos (\texttt{module\_token\_bias = True}), taxa de aprendizado \texttt{lr = 1e-4} e \texttt{optimizer\_weight\_decay = 1e-5}.
 
 Na variante \texttt{group\_tuned}, o espaço de busca (\texttt{search\_space} em \arquivo{src/models/group\_model.py}) fundamenta-se na Tabela 13 (Conjunto A) de Gorishniy et al. (2021), conforme detalhado na Tabela~\ref{tab:hp}, incorporando duas adaptações práticas de implementação: (i) para garantir a divisibilidade exata da dimensão do embedding pelo número fixo de cabeças de atenção ($\texttt{module\_n\_heads} = 8$), \texttt{module\_d\_token} é amostrado em $[64, 512]$ com passo discreto igual a $8$; e (ii) enquanto o artigo original define o dropout residual como uma escolha entre zero e $\text{Uniform}[0{,}0;\; 0{,}2]$, adotou-se diretamente a distribuição uniforme contínua $[0{,}0;\; 0{,}2]$, evitando a criação de hiperparâmetros condicionais auxiliares no amostrador TPE e preservando a assinatura limpa em \texttt{protocolo.lock}. Todas as faixas foram fixadas e registradas em \arquivo{docs/declaracoes\_a\_priori.md} antes de qualquer execução experimental, sem consulta aos resultados por dataset do leaderboard do TabArena.
+
+Além dos hiperparâmetros da Tabela~\ref{tab:hp}, o \texttt{FTT\_D\_Classifier} mantém fixos, nas duas variantes, os seguintes parâmetros de treino internos do \texttt{pytabkit} (\texttt{DefaultParams.FTT\_D\_CLASS}): \texttt{batch\_size = 256}, \texttt{max\_epochs = 300}, parada antecipada com \texttt{es\_patience = 16} épocas monitorada em uma partição interna de validação (\texttt{val\_fraction = 0.2}), sem escalonador de taxa de aprendizado (\texttt{lr\_scheduler = False}) e pré-processamento numérico por quantis (\texttt{tfms = ['quantile\_tabr']}). Em datasets pequenos, essa combinação implica poucos passos de gradiente por época (por exemplo, $\approx 853$ instâncias de ajuste resultam em 4 lotes por época), o que ajuda a explicar a parada precoce observada em \texttt{group\_default} no regime pequeno.
 
 \begin{table}[h]
 \centering
@@ -133,9 +152,9 @@ Na variante \texttt{group\_tuned}, o espaço de busca (\texttt{search\_space} em
 \texttt{module\_n\_layers} & $3$ & Inteiro, $[1, 4]$ (linear) & Gorishniy et al. (2021), Tabela 13 (A); controla a profundidade de blocos de autoatenção. \\
 \texttt{module\_d\_token} & $192$ & Inteiro, $[64, 512]$, passo $8$ (linear) & Gorishniy et al. (2021), Tabela 13 (A); passo $8$ garante divisibilidade por \texttt{module\_n\_heads = 8}. \\
 \texttt{module\_d\_ffn\_factor} & $4/3 \approx 1{,}33$ & Real, $[2/3, 8/3]$ (linear) & Gorishniy et al. (2021), Tabela 13 (A); razão da camada oculta do bloco FFN sobre $d_{\text{token}}$. \\
-\texttt{module\_residual\_dropout} & $0{,}0$ & Real, $[0{,}0,\; 0{,}2]$ (linear) & Adaptado de Gorishniy et al. (2021), Tabela 13 (A): simplifica $\{0, \mathcal{U}[0; 0{,}2]\}$ para $\mathcal{U}[0{,}0; 0{,}2]$ contínua. \\
+\texttt{module\_attention\_dropout} & $0{,}2$ & Real, $[0{,}0,\; 0{,}5]$ (linear) & Gorishniy et al. (2021), Tabela 13 (A); regularização estocástica nos mapas de atenção. \\
 \texttt{module\_ffn\_dropout} & $0{,}1$ & Real, $[0{,}0,\; 0{,}5]$ (linear) & Gorishniy et al. (2021), Tabela 13 (A); regularização interna da sub-rede Feed-Forward. \\
-\texttt{module\_residual\_dropout} & $0{,}0$ & Real, $[0{,}0,\; 0{,}2]$ (linear) & Gorishniy et al. (2021), Tabela 13 (A); dropout aplicado ao final de cada ramo residual. \\
+\texttt{module\_residual\_dropout} & $0{,}0$ & Real, $[0{,}0,\; 0{,}2]$ (linear) & Adaptado de Gorishniy et al. (2021), Tabela 13 (A): simplifica $\{0, \mathcal{U}[0; 0{,}2]\}$ para $\mathcal{U}[0{,}0; 0{,}2]$ contínua. \\
 \texttt{lr} & $10^{-4}$ & Real, $[10^{-5},\; 10^{-3}]$ (log) & Gorishniy et al. (2021), Tabela 13 (A); taxa de aprendizado do otimizador AdamW. \\
 \texttt{optimizer\_weight\_decay} & $10^{-5}$ & Real, $[10^{-6},\; 10^{-3}]$ (log) & Gorishniy et al. (2021), Tabela 13 (A); penalização $L_2$ desacoplada no AdamW. \\
 \bottomrule
@@ -152,7 +171,7 @@ Suas principais limitações práticas são: (i) alto custo computacional de tre
 % =============================================================================
 
 \subsection{Seleção dos datasets}
-A seleção das 12 bases de dados a partir das 38 tarefas de classificação supervisionada do catálogo TabArena-v0.1 (suíte 457 do OpenML, instantâneo em \arquivo{data/tabarena\_v01\_classificacao.csv}) foi realizada estritamente a priori, baseando-se exclusivamente nas propriedades estruturais do catálogo (número de instâncias $n$, número de atributos $p$, proporção de variáveis categóricas, presença de valores ausentes e número de classes) e antes de qualquer ajuste ou avaliação de modelos. Os identificadores das tarefas (\texttt{task\_id}) foram registrados em \arquivo{data/selecao\_datasets.txt} e encontram-se detalhados na Tabela~\ref{tab:datasets} do Apêndice~\ref{ap:datasets}.
+A seleção das 12 bases de dados a partir das 38 tarefas de classificação supervisionada do catálogo TabArena-v0.1 (12 pequenas, 10 médias e 16 grandes) (suíte 457 do OpenML, instantâneo em \arquivo{data/tabarena\_v01\_classificacao.csv}) foi realizada estritamente a priori, baseando-se exclusivamente nas propriedades estruturais do catálogo (número de instâncias $n$, número de atributos $p$, proporção de variáveis categóricas, presença de valores ausentes e número de classes) e antes de qualquer ajuste ou avaliação de modelos. Os identificadores das tarefas (\texttt{task\_id}) foram registrados em \arquivo{data/selecao\_datasets.txt} e encontram-se detalhados na Tabela~\ref{tab:datasets} do Apêndice~\ref{ap:datasets}.
 
 Os critérios adotados para escolher exatamente 4 datasets por regime de tamanho foram:
 \begin{enumerate}[leftmargin=1.4em]
@@ -164,16 +183,89 @@ Os critérios adotados para escolher exatamente 4 datasets por regime de tamanho
 
 Ao validar a seleção com o comando \texttt{uv run python -m src.pipeline.check\_selection}, obteve-se status de aprovação (\texttt{Seleção válida.}, zero erros) e apenas o aviso esperado referente à decisão justificada acima: \texttt{Aviso: Regime 'large' sem problema 'multiclass', embora o catálogo ofereça.}
 
+\begin{verbatim}
+ task_id                                       name  n_samples  n_classes regime_size
+  363684                         Marketing_Campaign       2240          2       small
+  363674      hazelnut-spread-contaminant-detection       2400          2       small
+  363685                       maternal_health_risk       1014          3       small
+  363626                                   credit-g       1000          2       small
+  363623                                      churn       5000          2      medium
+  363689                               NATICUSdroid       7491          2      medium
+  363704      students_dropout_and_academic_success       4424          3      medium
+  363694                polish_companies_bankruptcy       5910          2      medium
+  363618                             bank-marketing      45211          2       large
+  363676                                      heloc      10459          2       large
+  363712                                        jm1      10885          2       large
+  363679 HR_Analytics_Job_Change_of_Data_Scientists      19158          2       large
+
+Aviso: Regime 'large' sem problema 'multiclass', embora o catálogo ofereça.
+
+Seleção válida.
+\end{verbatim}
+
+Como consequência da cobertura obtida, a amostra contém apenas 2 problemas multiclasse (ambos com 3 classes e nenhum no regime grande) contra 10 binários; conclusões sobre o comportamento do FT-Transformer em problemas multiclasse são, portanto, muito limitadas.
+
 \subsection{Protocolo experimental: treino, validação e teste}
 O experimento segue rigorosamente o protocolo de validação cruzada aninhada (\textit{nested cross-validation}, Varma e Simon, 2006) implementado na infraestrutura do repositório, separando os dados em três papéis estritamente disjuntos (Hastie, Tibshirani e Friedman, 2009):
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Papéis dos dados e CV aninhada:} Para cada um dos 12 datasets, a \textbf{validação cruzada externa} utiliza as 3 partições estratificadas oficiais da tarefa no OpenML (repetição 0, folds 0, 1 e 2). Durante toda a fase de desenvolvimento (\texttt{run\_validation} e notebooks 02, 03 e 05), o código carrega os dados exclusivamente por meio de \texttt{get\_train\_indices}, mantendo os índices de teste externos selados. Dentro do conjunto de treino de cada fold externo, constrói-se uma \textbf{validação cruzada interna} estratificada de 3 folds (\texttt{inner\_cv\_splits}, semente fixa \texttt{seed = 42}), na qual ocorrem a busca de hiperparâmetros e todos os estudos diagnósticos. O conjunto de teste de cada fold externo é acessado uma única vez por \texttt{final\_test}, após o congelamento formal do protocolo.
     \item \textbf{Orçamento de busca com Optuna:} Para o sistema \texttt{group\_tuned}, realiza-se otimização bayesiana via amostrador TPE (\texttt{TPESampler(seed=42)}) com orçamento fixo de 20 tentativas (\texttt{n\_trials = 20}), maximizando a AUC OvO média nos 3 folds internos, sob limite de tempo de 600 segundos por fold externo (verificado entre tentativas, registrando-se o tempo efetivo \texttt{tune\_time\_s}). Quando o treino de um fold externo ultrapassa $10.000$ instâncias, a busca e a CV interna operam sobre uma subamostra estratificada de $10.000$ instâncias (\texttt{stratified\_subsample}), sendo o estimador final ajustado na totalidade do treino externo durante o \texttt{final\_test}.
     \item \textbf{Imputação e pré-processamento sem vazamento:} Como os estimadores do pacote \texttt{pytabkit} não aceitam valores \texttt{NaN} em colunas numéricas, tanto os três baselines quanto o FT-Transformer são encapsulados em \texttt{ImputedClassifier} (\arquivo{src/models/wrappers.py}). Dentro de \texttt{fit(X\_train, y\_train)}, o wrapper calcula a mediana de cada coluna numérica apenas nos dados de treino da partição ativa, preenche as ausências e adiciona o indicador binário \texttt{<coluna>\_\_ausente}.
-    \item \textbf{Decisões a priori e papel diagnóstico de \texttt{validation.csv}:} A seleção de datasets, o espaço de busca, o subconjunto de 3 datasets dos estudos (\texttt{363674}, \texttt{363623} e \texttt{363676}, no treino do fold externo \texttt{OUTER\_FOLD = 0}) e as grades de hiperparâmetros foram registrados em \arquivo{docs/declaracoes\_a\_priori.md} e comitados antes da execução da fase de desenvolvimento (commit \texttt{[HASH\_COMMIT\_A\_PRIORI]}). Como o treino do fold externo 0 contém as instâncias de teste dos folds externos 1 e 2, os arquivos \texttt{results/validation.csv} e \texttt{results/validation\_train.csv} possuem caráter estritamente diagnóstico e não retroalimentam escolhas de modelagem.
+    \item \textbf{Decisões a priori e papel diagnóstico de \texttt{validation.csv}:} A seleção de datasets, o espaço de busca, o subconjunto de 3 datasets dos estudos (\texttt{363674}, \texttt{363623} e \texttt{363676}, no treino do fold externo \texttt{OUTER\_FOLD = 0}) e as grades de hiperparâmetros foram registrados em \arquivo{docs/declaracoes\_a\_priori.md} e comitados antes da execução da fase de desenvolvimento (commit \texttt{fd5867b}; as faixas de \texttt{search\_space} não foram alteradas depois dele, e os commits posteriores \texttt{e54980d} e \texttt{aa85799} apenas complementaram a documentação das adaptações e das justificativas do subconjunto de estudos e da subamostragem). Como o treino do fold externo 0 contém as instâncias de teste dos folds externos 1 e 2, os arquivos \texttt{results/validation.csv} e \texttt{results/validation\_train.csv} possuem caráter estritamente diagnóstico e não retroalimentam escolhas de modelagem.
     \item \textbf{Métricas e regra de completude:} Todas as métricas são extraídas de \texttt{predict\_proba} (\arquivo{src/pipeline/evaluate.py}): AUC OvO como métrica primária, acompanhada de Acurácia (ACC), G-Mean (média geométrica dos recalls por classe), Entropia Cruzada (CE) e tempos decompostos em busca (\texttt{tune\_time\_s}), treino (\texttt{fit\_time\_s}) e predição (\texttt{predict\_time\_s}). Pela regra de completude (\texttt{per\_dataset} em \arquivo{src/pipeline/results.py}), a comparação descritiva agrega primeiro a média dos 3 folds externos em uma única medida por dataset, mantendo os $N$ datasets em que todos os sistemas concluíram todos os folds.
     \item \textbf{Congelamento e evidência via histórico Git:} Concluído o desenvolvimento, o comando \texttt{freeze} grava \arquivo{results/protocolo.lock} contendo os hashes SHA-256 de todos os arquivos em \arquivo{src/**/*.py}, \arquivo{data/*.py} e \arquivo{data/selecao\_datasets.txt}, além da assinatura do espaço de busca e do orçamento. O commit de \arquivo{protocolo.lock} antecede a execução única de \texttt{final\_test}, cujo resultado é comitado imediatamente em seguida e auditado na árvore Git por \texttt{check\_protocol}.
 \end{itemize}
+
+A Figura~\ref{fig:protocolo} resume o fluxo efetivamente seguido, adaptado da Figura~2 do enunciado.
+
+\begin{figure}[h]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize]
+    \node[anchor=west, font=\footnotesize\bfseries] at (-1.6,0.75) {Cada um dos 12 datasets: partições oficiais do OpenML (repetição 0)};
+    \node[anchor=east] at (0.15,0) {Fold externo 0};
+    \node[teste]  at (1.05,0) {teste};
+    \node[treino] at (2.55,0) {treino};
+    \node[treino] at (4.05,0) {treino};
+    \node[anchor=east] at (0.15,-0.8) {Fold externo 1};
+    \node[treino] at (1.05,-0.8) {treino};
+    \node[teste]  at (2.55,-0.8) {teste};
+    \node[treino] at (4.05,-0.8) {treino};
+    \node[anchor=east] at (0.15,-1.6) {Fold externo 2};
+    \node[treino] at (1.05,-1.6) {treino};
+    \node[treino] at (2.55,-1.6) {treino};
+    \node[teste]  at (4.05,-1.6) {teste};
+    \draw[decorate, decoration={brace, amplitude=5pt}, thick] (4.95,0.3) to (4.95,-1.9);
+    \node[anchor=west, text width=8.6cm, align=left] at (5.25,-0.8) {%
+        \textbf{No treino de cada fold externo} (CV interna estratificada de 3 folds, semente 42):
+        busca Optuna/TPE de \texttt{group\_tuned} (20 tentativas, 600~s, subamostra de até 10.000),
+        sensibilidade (\texttt{module\_attention\_dropout}, \texttt{lr}), estudo específico (\texttt{module\_d\_token}),
+        curvas de complexidade (\texttt{module\_n\_layers}, \texttt{num\_leaves}) e erros por classe
+        (estudos no fold externo 0 de \texttt{363674}, \texttt{363623}, \texttt{363676}).\\[2pt]
+        \textbf{O teste de cada fold externo} fica selado e é usado uma única vez por \texttt{final\_test}.};
+    \node[etapa=cinazul] (e1) at (-0.3,-4.0) {%
+        \textbf{1. Desenvolvimento}\\(somente treino)\\[2pt]
+        \texttt{run\_validation}; notebooks 02, 03 e 05\\[2pt]
+        \texttt{validation.csv}, \texttt{validation\_train.csv}, \texttt{preds\_val/} (diagnóstico)};
+    \node[etapa=laranja] (e2) at (3.75,-4.0) {%
+        \textbf{2. Congelamento}\\[2pt]
+        \texttt{freeze} e \texttt{git commit} do lock\\[2pt]
+        \texttt{protocolo.lock}: hashes de \texttt{src/} e \texttt{data/}, espaço de busca, orçamento};
+    \node[etapa=cinzaescuro] (e3) at (7.8,-4.0) {%
+        \textbf{3. Avaliação final única}\\[2pt]
+        \texttt{final\_test}: ajusta no treino e avalia uma vez no teste de cada fold externo\\[2pt]
+        \texttt{git commit} de \texttt{results/}; \texttt{check\_protocol}};
+    \node[etapa=verdeescuro] (e4) at (11.85,-4.0) {%
+        \textbf{4. Análise descritiva}\\[2pt]
+        média e desvio dos 3 testes por dataset; vitórias, empates e derrotas; posto médio;
+        padrão vs.\ busca; regimes (notebook 04)};
+    \draw[seta] (e1) to (e2);
+    \draw[seta] (e2) to (e3);
+    \draw[seta] (e3) to (e4);
+\end{tikzpicture}}
+\caption{Fluxo do protocolo experimental para cada dataset (adaptado da Figura~2 do enunciado). Os 3 folds oficiais formam a CV externa; a busca e todos os estudos usam CV interna restrita ao treino; o protocolo é congelado e comitado antes do teste; o teste de cada fold externo é avaliado uma única vez; a análise descritiva usa a média e o desvio dos 3 testes de cada um dos 12 datasets. A disposição dos blocos é esquemática: as partições oficiais são estratificadas e aleatórias.}
+\label{fig:protocolo}
+\end{figure}
 
 \begin{table}[h]
 \centering
@@ -184,7 +276,7 @@ O experimento segue rigorosamente o protocolo de validação cruzada aninhada (\
 \toprule
 \textbf{Fase} & \textbf{Comando} & \textbf{Arquivos} & \textbf{Registro} \\
 \midrule
-Desenvolvimento & \texttt{run\_validation} & \texttt{validation.csv}, \texttt{validation\_train.csv}, \texttt{preds\_val/} & [linhas ok / erro; tempo total; correções de falha] \\
+Desenvolvimento & \texttt{run\_validation} & \texttt{validation.csv}, \texttt{validation\_train.csv}, \texttt{preds\_val/} & 540 linhas ok / 0 erro (12 datasets, GPU T4 no Colab); tempo registrado $\approx 362{,}9$~min (busca $17.385{,}6$~s, treino $4.343{,}7$~s, predição $43{,}5$~s) \\
 Estudos & notebooks 02, 03 e 05 & \texttt{results/figures/} & Datasets \texttt{363674}, \texttt{363623}, \texttt{363676} (fold externo 0) \\
 Congelamento & \texttt{freeze}, \texttt{git commit} & \texttt{protocolo.lock} & [data; commit do lock; sha256] \\
 Avaliação final & \texttt{final\_test}, \texttt{git commit} & \texttt{test.csv}, \texttt{preds/}, \texttt{test\_log.csv}, \texttt{test\_manifest.json} & [execuções e retomadas justificadas; commit dos resultados] \\
@@ -206,7 +298,7 @@ O estudo compara cinco sistemas sob as mesmas partições (\arquivo{src/pipeline
 Existe uma assimetria deliberada no protocolo experimental: enquanto o modelo do grupo dispõe de uma variante com busca de hiperparâmetros específica para cada fold externo (\texttt{group\_tuned}) além da padrão (\texttt{group\_default}), os três baselines GBDT são avaliados exclusivamente com a configuração fixa TD. Embora os parâmetros TD do \texttt{pytabkit} tenham sido pré-otimizados por meta-aprendizado em um amplo portfólio de bases tabulares — constituindo baselines muito mais fortes que os padrões originais das bibliotecas —, eles não realizam adaptação específica a cada dataset avaliado. Essa assimetria e seu custo computacional associado são explicitamente quantificados por meio da tabela de ablação (\texttt{group\_default} vs. \texttt{group\_tuned}) e discutidos nas ameaças à validade.
 
 \subsection{Sensibilidade e estudo específico do modelo}
-Como o estimador \texttt{FTT\_D\_Classifier} possui interface compatível com \texttt{scikit-learn} fornecida pelo \texttt{pytabkit}, realizou-se, por validação cruzada interna de 3 folds (\texttt{cv\_grid}) sobre o treino do fold externo 0 (\texttt{OUTER\_FOLD = 0}) nos três datasets representativos declarados a priori (\texttt{363674} -- \texttt{hazelnut-spread}, regime pequeno; \texttt{363623} -- \texttt{churn}, regime médio; e \texttt{363676} -- \texttt{heloc}, regime grande), a avaliação diagnóstica de sensibilidade paramétrica e o estudo específico da arquitetura (\arquivo{notebooks/03\_demo\_modelo\_grupo.ipynb}):
+Como o estimador \texttt{FTT\_D\_Classifier} possui interface compatível com \texttt{scikit-learn} fornecida pelo \texttt{pytabkit}, realizou-se, por validação cruzada interna de 3 folds (\texttt{cv\_grid}) sobre o treino do fold externo 0 (\texttt{OUTER\_FOLD = 0}) do subconjunto declarado a priori (\texttt{363674} -- \texttt{hazelnut-spread}, regime pequeno; \texttt{363623} -- \texttt{churn}, regime médio; e \texttt{363676} -- \texttt{heloc}, regime grande) --- até o momento executados no regime pequeno (\texttt{363674}) [COMPLETAR: resultados de \texttt{363623} e \texttt{363676}] ---, a avaliação diagnóstica de sensibilidade paramétrica e o estudo específico da arquitetura (\arquivo{notebooks/03\_demo\_modelo\_grupo.ipynb}):
 \begin{enumerate}[leftmargin=1.4em]
     \item \textbf{Estudo de Sensibilidade 1 (\texttt{module\_attention\_dropout}):} Avaliou-se a grade $\{0{,}0;\; 0{,}1;\; 0{,}2;\; 0{,}3;\; 0{,}4;\; 0{,}5\}$ (onde valores maiores impõem maior regularização estocástica nos mapas de atenção, correspondendo a menor complexidade efetiva, \texttt{simpler\_is\_lower = False}), mantendo os demais hiperparâmetros na configuração padrão. A escolha justifica-se pela observação empírica de Gorishniy et al. (2021, Apêndice E.1) de que o dropout na atenção é consistentemente benéfico para evitar memorização de interações espúrias entre tokens.
     \item \textbf{Estudo de Sensibilidade 2 (\texttt{lr} -- Taxa de Aprendizado):} Avaliou-se a grade logarítmica $\{10^{-5};\; 3 \times 10^{-5};\; 10^{-4};\; 3 \times 10^{-4};\; 10^{-3}\}$ (\texttt{simpler\_is\_lower = True}), cobrindo integralmente a faixa de busca da Tabela 13(A) do artigo original para investigar a estabilidade de convergência do otimizador AdamW frente ao número de épocas.
@@ -221,15 +313,17 @@ Nos Estudos de Sensibilidade, a variação isolada de \texttt{module\_attention\
 O estudo de sobreajuste e compromisso viés-variância foi conduzido exclusivamente sobre os dados da fase de desenvolvimento (\arquivo{results/validation.csv}, \arquivo{results/validation\_train.csv} e predições de validação interna em \arquivo{results/preds\_val/}), seguindo o roteiro de \arquivo{notebooks/05\_overfitting.ipynb}:
 
 \begin{itemize}[leftmargin=1.2em]
-    \item \textbf{Lacuna de generalização orientada (\texttt{generalization\_gap}):} Para cada par concluído com sucesso entre o treino interno (subamostra de até $2.000$ instâncias) e a validação interna, calculou-se a lacuna orientada $g = M_{\text{train}} - M_{\text{val}}$ para métricas em que maior é melhor (AUC OvO, ACC, G-Mean) e $g = M_{\text{val}} - M_{\text{train}}$ para a Entropia Cruzada (menor é melhor), garantindo que $g > 0$ indique sobreajuste em qualquer métrica (Tabela~\ref{tab:lacuna}).
-    \item \textbf{Curvas de validação de complexidade e Regra de 1 Erro Padrão (\texttt{validation\_curve} e \texttt{select\_complexity}):} Nos três datasets do subconjunto de estudo (treino do fold externo 0), traçaram-se as curvas de evolução de treino e validação para a profundidade do FT-Transformer (\texttt{module\_n\_layers} $\in \{1, 2, 3, 4, 5, 6\}$, \texttt{simpler\_is\_lower = True}) e para o número máximo de folhas do LightGBM (\texttt{num\_leaves} $\in \{2, 4, 8, 16, 32, 64, 128\}$, \texttt{simpler\_is\_lower = True}). Para cada curva, comparou-se o valor de melhor média amostral ($v^\star$, regra \texttt{"best"}) com o valor escolhido pela regra de 1 erro padrão (\texttt{"1se"}, Breiman et al., 1984), que seleciona a configuração mais simples cuja média satisfaz $\bar{m}(v) \ge \bar{m}(v^\star) - s(v^\star)/\sqrt{K}$ (Tabela~\ref{tab:curvas}).
-    \item \textbf{Erros por classe na validação interna (\texttt{confusion\_table} e \texttt{recall\_per\_class}):} A partir das probabilidades salvas em \arquivo{results/preds\_val/}, construíram-se as matrizes de confusão normalizadas por linha (cuja diagonal principal corresponde ao recall de cada classe) e analisou-se o impacto de classes minoritárias sobre o G-Mean.
+    \item \textbf{Lacuna de generalização orientada (\texttt{generalization\_gap}):} Para cada par concluído com sucesso entre o treino interno (subamostra de até $2.000$ instâncias) e a validação interna, calculou-se a lacuna orientada $g = M_{\text{train}} - M_{\text{val}}$ para métricas em que maior é melhor (AUC OvO, ACC, G-Mean) e $g = M_{\text{val}} - M_{\text{train}}$ para a Entropia Cruzada (menor é melhor), garantindo que $g > 0$ indique sobreajuste em qualquer métrica (Tabela~\ref{tab:lacuna} e Figura~\ref{fig:lacuna}).
+    \item \textbf{Curvas de validação de complexidade e Regra de 1 Erro Padrão (\texttt{validation\_curve} e \texttt{select\_complexity}):} Nos três datasets do subconjunto de estudo (treino do fold externo 0), traçaram-se as curvas de evolução de treino e validação para a profundidade do FT-Transformer (\texttt{module\_n\_layers} $\in \{1, 2, 3, 4, 5, 6\}$, \texttt{simpler\_is\_lower = True}) e para o número máximo de folhas do LightGBM (\texttt{num\_leaves} $\in \{2, 4, 8, 16, 32, 64, 128\}$, \texttt{simpler\_is\_lower = True}). Para cada curva, comparou-se o valor de melhor média amostral ($v^\star$, regra \texttt{"best"}) com o valor escolhido pela regra de 1 erro padrão (\texttt{"1se"}, Breiman et al., 1984), que seleciona a configuração mais simples cuja média satisfaz $\bar{m}(v) \ge \bar{m}(v^\star) - s(v^\star)/\sqrt{K}$ (Tabela~\ref{tab:curvas} e Figura~\ref{fig:curvas}).
+    \item \textbf{Erros por classe na validação interna (\texttt{confusion\_table} e \texttt{recall\_per\_class}):} A partir das probabilidades salvas em \arquivo{results/preds\_val/}, construíram-se as matrizes de confusão normalizadas por linha (cuja diagonal principal corresponde ao recall de cada classe) e analisou-se o impacto de classes minoritárias sobre o G-Mean (Figura~\ref{fig:confusao}).
 \end{itemize}
+
+\textbf{Cautela sobre a métrica de treino.} A métrica de treino é otimista por construção e, em modelos de contexto (TabPFN, TabICL, TabDPT) ou de vizinhança (ModernNCA), chega a ser quase trivial, pois as instâncias de treino fazem parte do contexto ou são recuperáveis como vizinhas de si mesmas. O FT-Transformer, ao contrário, é uma rede paramétrica treinada por gradiente com parada antecipada em uma partição interna separada: suas instâncias de treino não são consultadas na predição, de modo que a lacuna treino-validação reflete de fato o grau de memorização dos pesos e pode ser lida diretamente como indicador de variância. Ainda assim, as métricas de treino são medidas numa subamostra de até 2.000 instâncias, a validação de \texttt{group\_tuned} é otimista e as curvas usam um único fold externo.
 
 \subsubsection*{Tópico 2 — Lacuna treino-validação por sistema e regime}
 
 \paragraph{Pergunta 1. Quais sistemas apresentam a maior lacuna treino-validação? A lacuna é maior nos datasets pequenos? Relacione com o compromisso entre viés e variância (Hastie, Tibshirani e Friedman, 2009, Seções 2.9 e 7.3).}
-Na agregação global das $108$ partições internas de validação ($12\text{ datasets} \times 3\text{ folds externos} \times 3\text{ folds internos}$ por modelo, executadas com aceleração por GPU no Google Colab, Tabela~\ref{tab:lacuna}), os três baselines de \textit{gradient boosting} em árvores de decisão apresentam as maiores lacunas médias de generalização em AUC OvO: \texttt{xgboost} ($\text{lacuna média} = 0{,}1256 \pm 0{,}0876$, treino $= 0{,}9491$, validação $= 0{,}8235$), seguido por \texttt{lightgbm} ($0{,}0869 \pm 0{,}0523$, treino $= 0{,}9342$, validação $= 0{,}8472$) e \texttt{catboost} ($0{,}0831 \pm 0{,}0623$, treino $= 0{,}9329$, validação $= 0{,}8497$). Em contraste, o modelo tema do grupo (FT-Transformer) exibe lacunas globais substancialmente menores tanto na configuração padrão \texttt{group\_default} ($0{,}0346 \pm 0{,}0369$, treino $= 0{,}8468$, validação $= 0{,}8122$) quanto na versão ajustada \texttt{group\_tuned} ($0{,}0256 \pm 0{,}0310$, treino $= 0{,}8608$, validação $= 0{,}8351$). A estratificação pelos três regimes de tamanho amostral ($36$ partições internas por regime, correspondentes a $4$ datasets cada) confirma que \textbf{a lacuna é maior nos datasets pequenos} e revela a dinâmica do compromisso entre viés e variância (Hastie, Tibshirani e Friedman, 2009, Seções 2.9 e 7.3):
+Na agregação global das $108$ partições internas de validação ($12\text{ datasets} \times 3\text{ folds externos} \times 3\text{ folds internos}$ por modelo, executadas com aceleração por GPU no Google Colab, Tabela~\ref{tab:lacuna} e Figura~\ref{fig:lacuna}), os três baselines de \textit{gradient boosting} em árvores de decisão apresentam as maiores lacunas médias de generalização em AUC OvO: \texttt{xgboost} ($\text{lacuna média} = 0{,}1256 \pm 0{,}0876$, treino $= 0{,}9491$, validação $= 0{,}8235$), seguido por \texttt{lightgbm} ($0{,}0869 \pm 0{,}0523$, treino $= 0{,}9342$, validação $= 0{,}8472$) e \texttt{catboost} ($0{,}0831 \pm 0{,}0623$, treino $= 0{,}9329$, validação $= 0{,}8497$). Em contraste, o modelo tema do grupo (FT-Transformer) exibe lacunas globais substancialmente menores tanto na configuração padrão \texttt{group\_default} ($0{,}0346 \pm 0{,}0369$, treino $= 0{,}8468$, validação $= 0{,}8122$) quanto na versão ajustada \texttt{group\_tuned} ($0{,}0256 \pm 0{,}0310$, treino $= 0{,}8608$, validação $= 0{,}8351$). A estratificação pelos três regimes de tamanho amostral ($36$ partições internas por regime, correspondentes a $4$ datasets cada) confirma que \textbf{a lacuna é maior nos datasets pequenos} e revela a dinâmica do compromisso entre viés e variância (Hastie, Tibshirani e Friedman, 2009, Seções 2.9 e 7.3):
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Regime pequeno ($36$ partições; \texttt{363674}, \texttt{363684}, \texttt{363685}, \texttt{363626}):} É o regime em que tanto o FT-Transformer quanto a maioria dos GBDTs registram suas maiores lacunas médias: \texttt{xgboost} atinge $0{,}1628 \pm 0{,}1219$ (treino $= 0{,}9648$, validação $= 0{,}8020$), \texttt{catboost} $0{,}1152 \pm 0{,}0778$ (validação $= 0{,}8606$), \texttt{lightgbm} $0{,}0859 \pm 0{,}0615$ (validação $= 0{,}8611$), \texttt{group\_default} $0{,}0462 \pm 0{,}0474$ (treino $= 0{,}8005$, validação $= 0{,}7543$) e \texttt{group\_tuned} $0{,}0354 \pm 0{,}0424$ (treino $= 0{,}8509$, validação $= 0{,}8154$). Sob tamanho amostral reduzido ($n < 2.500$), estimadores de alta capacidade sofrem maior variância amostral nas folhas das árvores, enquanto no FT-Transformer padrão a parada antecipada (\textit{early stopping}) pode interromper precocemente a convergência em datasets muito pequenos (como em \texttt{363674}, \texttt{hazelnut}, onde as $20$ tentativas do Optuna em GPU reduzem o número de camadas e elevam a AUC OvO média de validação de $0{,}5488$ no \texttt{group\_default} para $0{,}7393$ no \texttt{group\_tuned}).
     \item \textbf{Regimes médio ($36$ partições) e grande ($36$ partições):} À medida que o tamanho amostral cresce, a variância das representações aprendidas pelo FT-Transformer diminui monotonicamente e sua lacuna de generalização cai de forma contínua nos três regimes — reduzindo-se de $0{,}0462 \to 0{,}0354 \to 0{,}0222$ no \texttt{group\_default} e de $0{,}0354 \to 0{,}0273 \to 0{,}0142$ no \texttt{group\_tuned}. Ao mesmo tempo, o ganho de amostras permite que a arquitetura de atenção supere o viés de representação em dados volumosos: no regime médio, o \texttt{group\_tuned} ($0{,}9222$) supera \texttt{lightgbm} ($0{,}9220$) e \texttt{xgboost} ($0{,}9158$), ficando muito próximo do \texttt{catboost} ($0{,}9265$); e no \textbf{regime grande}, \textbf{ambas as variantes do FT-Transformer superam todos os três baselines GBDT na validação média} ($\mathbf{0{,}7677}$ para \texttt{group\_tuned} e $\mathbf{0{,}7632}$ para \texttt{group\_default}, contra $0{,}7622$ do \texttt{catboost}, $0{,}7585$ do \texttt{lightgbm} e $0{,}7528$ do \texttt{xgboost}), enquanto os GBDTs continuam memorizando ruído residual no treino e exibem lacunas elevadas no regime grande ($0{,}1416$ no \texttt{xgboost}, $0{,}1161$ no \texttt{lightgbm} e $0{,}0767$ no \texttt{catboost}).
@@ -244,7 +338,7 @@ Nenhum estudo diagnóstico de desenvolvimento (lacuna treino-validação, curvas
 \subsubsection*{Tópico 3 — Curvas de complexidade e regra de 1 erro padrão}
 
 \paragraph{Pergunta 2. Nas curvas de complexidade, a partir de que valor a validação deixa de melhorar enquanto o treino continua melhorando? Esse ponto muda entre regimes de tamanho?}
-Sim, o ponto de inflexão em que a validação estabiliza ou passa a degradar enquanto o desempenho de treino continua crescendo depende fortemente da família de modelos e do regime de tamanho amostral (Tabela~\ref{tab:curvas}):
+Sim, o ponto de inflexão em que a validação estabiliza ou passa a degradar enquanto o desempenho de treino continua crescendo depende fortemente da família de modelos e do regime de tamanho amostral (Tabela~\ref{tab:curvas} e Figura~\ref{fig:curvas}):
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{FT-Transformer (\texttt{module\_n\_layers} $\in \{1, 2, 3, 4, 5, 6\}$):} Nos regimes \textbf{médio (\texttt{363623}, \texttt{churn})} e \textbf{grande (\texttt{363676}, \texttt{heloc})}, a validação atinge seu pico em $\texttt{module\_n\_layers} = 2$ ($\approx 0{,}907$ em \texttt{churn} e $\approx 0{,}795$ em \texttt{heloc}) e deixa de melhorar a partir de $3$ camadas, ao passo que a curva de treino segue subindo em \texttt{churn} (de $0{,}935$ em $1$ camada até $0{,}978$ em $6$ camadas) e atinge seu pico em $4$ camadas em \texttt{heloc} ($0{,}832$), abrindo a lacuna de sobreajuste. Já no regime \textbf{pequeno (\texttt{363674}, \texttt{hazelnut}, $n_{\text{train}} \approx 1.067$)}, o fenômeno inverte-se devido à parada antecipada (\textit{early stopping}): de $1$ a $4$ camadas, tanto o treino quanto a validação permanecem estagnados próximo ao acaso ($\approx 0{,}44$--$0{,}54$, sem lacuna entre si), e apenas em $5$ e $6$ camadas a maior parametrização altera a dinâmica inicial de otimização o suficiente para elevar ambas as curvas a $\approx 0{,}638$--$0{,}643$ (ainda em regime de subajuste frente aos $\approx 0{,}955$ dos GBDTs).
     \item \textbf{LightGBM (\texttt{num\_leaves} $\in \{2, 4, 8, 16, 32, 64, 128\}$):} Nos regimes \textbf{pequeno (\texttt{hazelnut})} e \textbf{médio (\texttt{churn})}, o ganho substancial de validação ocorre na transição de $2$ para $4$ folhas ($0{,}928 \to 0{,}953$ e $0{,}856 \to 0{,}891$, respectivamente), atingindo o máximo numérico em $\texttt{num\_leaves} = 16$ ($0{,}955$ e $0{,}895$) e formando um platô horizontal de $16$ a $128$ folhas enquanto a AUC OvO de treino satura próximo de $0{,}986$--$0{,}996$. No regime \textbf{grande (\texttt{heloc})}, cuja fronteira de decisão de risco de crédito é mais ruidosa, o ponto ótimo desloca-se para árvores ainda mais rasas: a validação atinge o máximo em $\texttt{num\_leaves} = 4$ ($\approx 0{,}797$) e declina gradualmente a partir de $8$ folhas ($\to 0{,}788$ em $\ge 32$ folhas), enquanto o treino dispara de $0{,}802$ ($2$ folhas) para $0{,}918$ ($32$ folhas).
@@ -256,7 +350,7 @@ Em \textbf{todas as seis curvas analisadas} (três regimes $\times$ dois modelos
 \subsubsection*{Tópico 4 — Erros por classe na validação interna}
 
 \paragraph{Pergunta 6. Quais classes concentram os erros de validação de cada sistema? As classes raras têm recall menor? Como isso se reflete no G-Mean e na AUC OvO? Os padrões de erro do modelo tema diferem dos baselines GBDT?}
-A agregação das matrizes de confusão dos 3 folds internos do fold externo 0 evidencia que os padrões de erro do FT-Transformer diferem marcadamente dos baselines GBDT em função do balanceamento de classes e do tamanho amostral:
+A agregação das matrizes de confusão dos 3 folds internos do fold externo 0 evidencia que os padrões de erro do FT-Transformer diferem marcadamente dos baselines GBDT em função do balanceamento de classes e do tamanho amostral (Figura~\ref{fig:confusao}):
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Impacto de classes raras (\texttt{363623}, \texttt{churn} — classe majoritária \texttt{No}: $2.862$ amostras / $85{,}9\%$; classe minoritária \texttt{Yes}: $471$ amostras / $14{,}1\%$):} Em todos os cinco sistemas, os erros concentram-se na classe minoritária \texttt{Yes} (falsos negativos), que apresenta recall menor que a classe majoritária \texttt{No} (cujo recall supera $0{,}974$ em todos os modelos). Todavia, \texttt{xgboost} e \texttt{lightgbm} sofrem forte degradação na classe rara (\texttt{recall(Yes)} $= 0{,}4841$ e $0{,}5414$, errando cerca de metade dos clientes que cancelam o serviço), ao passo que o FT-Transformer obtém a maior sensibilidade na classe minoritária: \texttt{group\_default} atinge $0{,}7176$ e \texttt{group\_tuned} alcança $\mathbf{0{,}7643}$ (superando inclusive o \texttt{catboost}, $0{,}6667$, além de manter $\text{recall(No)} = 0{,}9818$). Isso se reflete diretamente nas três métricas do fold externo 0: o \texttt{group\_tuned} lidera tanto no \textbf{G-Mean} ($\mathbf{0{,}8657}$, contra $0{,}8356$ do \texttt{group\_default}, $0{,}8124$ do \texttt{catboost}, $0{,}7291$ do \texttt{lightgbm} e $0{,}6898$ do \texttt{xgboost}) quanto na \textbf{acurácia} ($\mathbf{0{,}9511}$ vs.\ $0{,}9445$ do \texttt{catboost}) e empata na liderança em \textbf{AUC OvO} ($\mathbf{0{,}9104}$, igualando o \texttt{catboost}), pois a média geométrica penaliza severamente a baixa sensibilidade dos GBDTs na classe minoritária.
     \item \textbf{Colapso de limiar de decisão sob amostra reduzida (\texttt{363674}, \texttt{hazelnut-spread-contaminant-detection} — balanceado $50\% / 50\%$, $800$ amostras por classe):} Enquanto os três GBDTs apresentam recalls elevados e simétricos ($\approx 0{,}861$--$0{,}874$ na classe \texttt{0} e $0{,}920$--$0{,}921$ na classe \texttt{1}, resultando em $\text{AUC OvO} \approx 0{,}955$--$0{,}960$ e $\text{G-Mean} \approx 0{,}890$--$0{,}897$), o FT-Transformer interrompido precocemente pelo \textit{early stopping} com apenas $\approx 1.067$ amostras de treino interno concentra suas probabilidades previstas de um mesmo lado do limiar fixo de $0{,}5$ ($\text{argmax}$), prevendo $100\%$ das instâncias na classe \texttt{0} no fold interno 0 e $100\%$ na classe \texttt{1} nos folds internos 1 e 2 (totalizando recall agregado de $0{,}3338$ na classe \texttt{0} e $0{,}6663$ na classe \texttt{1}). Como em cada fold interno individual uma das classes tem recall nulo ($\sqrt{1{,}0 \times 0{,}0} = 0$), o \textbf{G-Mean médio de validação cai para exatos $0{,}0000$} e a acurácia fica estagnada em $0{,}5000$, embora o ordenamento contínuo de probabilidades do \texttt{group\_tuned} (após as $20$ tentativas do Optuna em GPU) já apresente capacidade discriminativa substancial ($\text{AUC OvO} = \mathbf{0{,}7338}$, contra $0{,}5561$ do \texttt{group\_default}).
@@ -304,14 +398,33 @@ heloc (363676) & grande & LightGBM & num\_leaves (2 a 128) & 4 & 2 & N/A \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[htbp]
 \centering
-\includegraphics[width=0.48\textwidth]{../../../results/figures/lacuna_auc_ovo.png}
-\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_grupo_363623.png}\\[0.5em]
-\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_lgbm_363623.png}
-\includegraphics[width=0.48\textwidth]{../../../results/figures/confusao_363623_group_tuned.png}
-\caption{Estudo de overfitting: lacuna treino-validação global por sistema (\texttt{lacuna\_auc\_ovo.png}), curvas de validação de complexidade do FT-Transformer e do LightGBM em \texttt{churn} (\texttt{363623}, treino e validação com faixa de média $\pm$ 1 EP entre folds internos) e matriz de confusão normalizada de \texttt{group\_tuned} na validação interna de \texttt{churn}.}
-\label{fig:overfitting}
+\includegraphics[width=0.62\textwidth]{../../../results/figures/lacuna_auc_ovo.png}
+\caption{Lacuna média treino--validação em AUC OvO por sistema nas $108$ partições internas de desenvolvimento (\texttt{plot\_generalization\_gap}).}
+\label{fig:lacuna}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_grupo_363674.png}
+\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_lgbm_363674.png}\\[0.4em]
+\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_grupo_363623.png}
+\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_lgbm_363623.png}\\[0.4em]
+\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_grupo_363676.png}
+\includegraphics[width=0.48\textwidth]{../../../results/figures/curva_lgbm_363676.png}
+\caption{Curvas de validação de complexidade (média $\pm$ 1 EP entre 3 folds internos no treino do fold externo 0) do FT-Transformer (\texttt{module\_n\_layers}, à esquerda) e do LightGBM (\texttt{num\_leaves}, à direita) nos três regimes declarados a priori: pequeno (\texttt{363674}, \texttt{hazelnut}, topo), médio (\texttt{363623}, \texttt{churn}, centro) e grande (\texttt{363676}, \texttt{heloc}, base). As linhas verticais tracejada e traço-ponto destacam, respectivamente, a seleção por melhor média (\texttt{best}) e pela regra de 1 erro padrão (\texttt{1se}).}
+\label{fig:curvas}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.44\textwidth]{../../../results/figures/confusao_363623_group_tuned.png}\hspace{0.02\textwidth}
+\includegraphics[width=0.44\textwidth]{../../../results/figures/confusao_363623_xgboost.png}\\[0.4em]
+\includegraphics[width=0.44\textwidth]{../../../results/figures/confusao_363674_group_tuned.png}\hspace{0.02\textwidth}
+\includegraphics[width=0.44\textwidth]{../../../results/figures/confusao_363676_group_tuned.png}
+\caption{Matrizes de confusão normalizadas por linha na validação interna do fold externo 0 (\texttt{plot\_confusion}): comparação entre \texttt{group\_tuned} (topo-esquerda) e \texttt{xgboost} (topo-direita) na classe rara \texttt{Yes} de \texttt{churn} (\texttt{363623}), colapso de limiar de \texttt{group\_tuned} sob amostra reduzida em \texttt{hazelnut} (\texttt{363674}, baixo-esquerda) e equilíbrio entre classes de \texttt{group\_tuned} no regime grande \texttt{heloc} (\texttt{363676}, baixo-direita).}
+\label{fig:confusao}
 \end{figure}
 
 \subsection{Implementação}
@@ -435,7 +548,7 @@ Como células com poucos datasets (como $n_{\text{datasets}} \in \{2, 4, 6\}$) p
 Com uma amostra de $N = 12$ datasets (4 por regime de tamanho) e uma análise puramente descritiva sem testes de hipótese formais, é fundamental delimitar o alcance epistemológico das conclusões:
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{O que pode ser sustentado:} Pode-se sustentar descritivamente que, \textit{neste conjunto específico de 12 tarefas do TabArena-v0.1 e sob o protocolo fixado}, o FT-Transformer funciona de ponta a ponta cumprindo o contrato de estimador tabular (tratando variáveis mistas, ausentes via \texttt{ImputedClassifier} e problemas binários/multiclasse), alcançando determinado posto médio e placar de vitórias contra as versões TD de LightGBM, XGBoost e CatBoost. Podem-se identificar casos concretos em que a diferença de AUC OvO entre sistemas supera com folga o desvio padrão entre os 3 folds externos daquela base específica, verificar se a ordenação de postos e a contagem de vitórias permanecem estáveis ou se invertem quando se substitui a AUC OvO pelo G-Mean ou pela Entropia Cruzada, quantificar o ganho empírico versus o sobrecusto temporal de 20 tentativas de busca do Optuna na ablação (\texttt{group\_tuned} vs. \texttt{group\_default}) e diagnosticar a magnitude do sobreajuste nas curvas internas de validação.
-    \item \textbf{O que NÃO pode ser sustentado:} Não se pode afirmar que o FT-Transformer seja universalmente superior ou inferior aos GBDTs na população geral de problemas tabulares, nem que diferenças pequenas de posto médio ou de vitórias se repetiriam em novas bases não avaliadas (risco de erro Tipo I por flutuação amostral em $N = 12$). Tampouco se podem extrair regras causais generalizáveis a partir das subcélulas de regime (que contêm apenas 2 a 5 datasets por estrato, onde um único dataset atípico desloca severamente a média), nem atribuir diferenças entre \texttt{group\_tuned} e os baselines exclusivamente à arquitetura Transformer sem descontar a assimetria do orçamento de busca.
+    \item \textbf{O que NÃO pode ser sustentado:} Não se pode afirmar que o FT-Transformer seja universalmente superior ou inferior aos GBDTs na população geral de problemas tabulares, nem que diferenças pequenas de posto médio ou de vitórias se repetiriam em novas bases não avaliadas (risco de erro Tipo I por flutuação amostral em $N = 12$). Tampouco se podem extrair regras causais generalizáveis a partir das subcélulas de regime (que contêm apenas 2 a 4 datasets por estrato marginal --- por exemplo, só 2 multiclasse --- e de 0 a 2 nos cruzamentos, onde um único dataset atípico desloca severamente a média), nem atribuir diferenças entre \texttt{group\_tuned} e os baselines exclusivamente à arquitetura Transformer sem descontar a assimetria do orçamento de busca.
 \end{itemize}
 
 % =============================================================================
@@ -452,7 +565,7 @@ A interpretação dos resultados deste estudo está sujeita a ameaças à valida
     \item \textbf{Subamostragem na busca e na CV interna:} Nos datasets cujo treino externo excede $10.000$ instâncias (regime grande), a busca de hiperparâmetros do Optuna e os estudos internos operam sobre uma subamostra estratificada de $10.000$ exemplos, mas o modelo final de \texttt{final\_test} é ajustado no treino externo completo. Hiperparâmetros sensíveis ao tamanho amostral (como taxas de dropout, decaimento de pesos e taxa de aprendizado) ótimos para $10.000$ instâncias podem não coincidir com o ótimo para o conjunto completo.
     \item \textbf{Otimismo de seleção em \texttt{validation.csv}:} Na fase de desenvolvimento, o desempenho de validação interna de \texttt{group\_tuned} (\texttt{optimistic = True}) é medido nas mesmas 3 partições internas utilizadas pelo Optuna para escolher os hiperparâmetros (Cawley e Talbot, 2010), o que superestima a métrica de validação e subestima a lacuna de generalização aparente de \texttt{group\_tuned}.
     \item \textbf{Amostragem na métrica de treino e escopo das curvas de validação:} As métricas em \texttt{validation\_train.csv} são calculadas em subamostras de até $2.000$ instâncias do treino interno. Adicionalmente, os estudos de sensibilidade e as curvas de complexidade foram conduzidos apenas no treino do fold externo 0 e em um subconjunto de 3 datasets (1 por regime), e o erro padrão $\text{EP}(v) = s(v)/\sqrt{K}$ com $K = 3$ folds internos sobrepostos apresenta alta variância amostral, tornando a regra de 1 EP menos conservadora.
-    \item \textbf{Pequeno tamanho amostral de datasets ($N = 12$) e ausência de testes de hipótese:} Com apenas 12 datasets (4 por regime de tamanho e células com apenas 2 a 5 bases quando segmentadas por problema multiclasse ou valores ausentes), as estatísticas e postos médios têm natureza puramente descritiva das bases selecionadas, não permitindo inferência estatística generalizável para toda a população de problemas tabulares.
+    \item \textbf{Pequeno tamanho amostral de datasets ($N = 12$) e ausência de testes de hipótese:} Com apenas 12 datasets (4 por regime de tamanho, apenas 2 problemas multiclasse contra 10 binários e 4 bases com valores ausentes contra 8 sem ausentes; ao cruzar eixos, várias subcélulas ficam com 0 a 2 bases), as estatísticas e postos médios têm natureza puramente descritiva das bases selecionadas, não permitindo inferência estatística generalizável para toda a população de problemas tabulares.
     \item \textbf{Origem das faixas de busca e meta-aprendizado:} Embora o espaço de busca tenha sido extraído a priori do artigo original (Gorishniy et al., 2021) sem consulta ao leaderboard do TabArena, e os padrões TD venham de Holzmüller et al. (2024), benchmarks públicos de aprendizado tabular compartilham historicamente tarefas clássicas do OpenML (como \texttt{credit-g} e \texttt{bank-marketing}), o que pode introduzir viés favorável a arquiteturas e configurações desenhadas na literatura recente.
 \end{enumerate}
 

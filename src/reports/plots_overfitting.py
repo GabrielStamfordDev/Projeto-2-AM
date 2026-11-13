@@ -72,18 +72,29 @@ def plot_validation_curve(
             select_complexity(curve, metric, "1se", simpler_is_lower=simpler_is_lower, higher_is_better=hib),
         )
         best_rows = stats[stats["value"] == best_val]
+        one_se_rows = stats[stats["value"] == one_se_val]
         if len(best_rows):
             best_row = best_rows.iloc[0]
-            threshold = (
-                float(best_row["va_mean"] - best_row["va_se"])
-                if hib
-                else float(best_row["va_mean"] + best_row["va_se"])
+            best_y = float(best_row["va_mean"])
+            best_se = float(best_row["va_se"])
+            threshold = best_y - best_se if hib else best_y + best_se
+
+            # Faixa vertical explícita de 1 EP a partir do ponto de melhor média até o limiar
+            ax.vlines(
+                best_val,
+                min(best_y, threshold),
+                max(best_y, threshold),
+                colors="tab:green",
+                linestyles="-",
+                linewidth=2.4,
+                alpha=0.85,
+                zorder=4,
             )
             ax.axhline(
                 threshold,
                 color="dimgray",
                 linestyle=":",
-                linewidth=1.2,
+                linewidth=1.3,
                 label=f"Limiar 1 EP ({threshold:.4f})",
             )
             ax.axvline(
@@ -91,19 +102,60 @@ def plot_validation_curve(
                 color="tab:green",
                 linestyle="--",
                 linewidth=1.4,
+                alpha=0.8,
                 label=f"Melhor média (best = {best_val})",
             )
             ax.axvline(
                 one_se_val,
                 color="tab:red",
                 linestyle="-.",
-                linewidth=1.4,
+                linewidth=1.6,
+                alpha=0.85,
                 label=f"Regra de 1 EP (1se = {one_se_val})",
             )
+
+            # Marcadores destacados nos pontos escolhidos
+            ax.plot(
+                best_val,
+                best_y,
+                marker="*",
+                markersize=13,
+                color="tab:green",
+                markeredgecolor="black",
+                markeredgewidth=0.6,
+                zorder=6,
+            )
+            if len(one_se_rows):
+                one_se_y = float(one_se_rows.iloc[0]["va_mean"])
+                ax.plot(
+                    one_se_val,
+                    one_se_y,
+                    marker="D",
+                    markersize=8,
+                    color="tab:red",
+                    markeredgecolor="black",
+                    markeredgewidth=0.6,
+                    zorder=7,
+                )
+                if best_val != one_se_val:
+                    ax.annotate(
+                        "",
+                        xy=(one_se_val, threshold),
+                        xytext=(best_val, threshold),
+                        arrowprops={"arrowstyle": "->", "color": "tab:red", "lw": 1.8, "shrinkA": 3, "shrinkB": 3},
+                        zorder=6,
+                    )
 
     if log_x:
         ax.set_xscale("log")
 
+    # Exibe os valores reais testados no eixo X (evita potências de 10 em escala log)
+    if len(x_vals) and np.issubdtype(x_vals.dtype, np.number):
+        ax.set_xticks(x_vals)
+        ax.set_xticklabels([f"{int(v)}" if float(v).is_integer() else f"{v:g}" for v in x_vals])
+        ax.minorticks_off()
+
+    ax.grid(True, linestyle=":", alpha=0.4)
     ax.set_xlabel(param_name)
     ax.set_ylabel(metric)
     title = curve.attrs.get("title", f"Curva de validação ({param_name})")
