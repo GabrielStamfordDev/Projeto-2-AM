@@ -1,0 +1,73 @@
+{
+  "version": 2,
+  "created_at": "2026-11-14T21:11:21+00:00",
+  "files": {
+    "data/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "data/load_tabarena.py": "e364187d99e5d78369e81d4ae157c09d259091873208a198dc96b6ec01d12ba9",
+    "data/selecao_datasets.txt": "37dd12c771af8cc2d55f230fffaef7ff40f93bc170ec4ab392b60de295d667dc",
+    "src/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/models/__init__.py": "fe2f3ffb90656c0b9ee87e93ad746c7d865e0cf5e091e88271a5b9f3a6dd8e74",
+    "src/models/baselines.py": "6303ae25dcfe6387dde4ce683e66e0822cdfc0a9b490189a7ea9fa4a413b2eb5",
+    "src/models/group_model.py": "993b45e0e2d5f82b72f3507b367718349f4eaf90c1b9ebf6b39a7fd6481d3bfe",
+    "src/models/wrappers.py": "70473c7d30821c3f19a07b65760b2da09b6fdaf304aa1423e20b7d4a87961351",
+    "src/pipeline/__init__.py": "bea281c59803bf369f505f0be35f01fafd284ef8bd140e606a87110bf04590a0",
+    "src/pipeline/check_protocol.py": "2b535c5a71b1772de229bbfc784db95854abf43aa630ff876722d36fa5932557",
+    "src/pipeline/check_selection.py": "5dfb48152d0f79f282b11abbfccaa0d9ccc709381dd05fbaa3c2c96aaf76fc4d",
+    "src/pipeline/class_errors.py": "8f2440c37819cfaedb2bf9c8ee7c73d50ba150c59313647a499b15c0ec366930",
+    "src/pipeline/cv_grid.py": "896e28ab385b57a0b42b1b6d749dc447e54dff8772924da46a1dd7726cf3d48e",
+    "src/pipeline/descriptive.py": "b1fa7b053eb2fc4a67749e988dee6ae2ae1fff526dc8bcb444ad952f0639fd6a",
+    "src/pipeline/evaluate.py": "ef654d11888b04914fe9fd30a01fc71d889305f33f946520073c2832d03e834b",
+    "src/pipeline/final_test.py": "f90b9e7336ca3f3d5017147df5b971422db9cda276e2b045c5006ee0a31e5467",
+    "src/pipeline/freeze.py": "60934a559eb0cbf112fab695573bb13b29e3ac3dcfa87f8006836d5bf1a389ef",
+    "src/pipeline/integrity.py": "315465aaf1b570f097612be768bc422e2a233f6ca51dee36218c1e3875625f4e",
+    "src/pipeline/overfitting.py": "759937e5d62cf541d577c9f8ad4757190a269f10d25d8589c481fea575f1231a",
+    "src/pipeline/regime.py": "e39b1e6678f6d0dc932e9dc3452094c035570c813b75355dcd1c7c7e7b85ecad",
+    "src/pipeline/results.py": "8ab8810ce6cacfa7f5a916c1718d346546ec87fa4bab20b65d547ddcc5f852d8",
+    "src/pipeline/run_validation.py": "9d1dac4f2f69987f3f19244f62c03ba879ccdde136ceb176cf123c0ad1e807c9",
+    "src/pipeline/split.py": "34f34ae0b10fa39a02a54c7cd01d8b417c09e62a5c0a79c7f4a39d021973bf4c",
+    "src/pipeline/systems.py": "eb05f2fe4ce67ed22d7f608794070fc1abcefb244df6931d7b44f0cae61eb8da",
+    "src/pipeline/tune.py": "00241f6caa50819c75577607881704436a8581599151add2869b83ad5d3d05bc",
+    "src/reports/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/reports/plots.py": "adf702d999fff4de86587a8a3f75d1152ca96eb58950e68e12ba67c3b426774a",
+    "src/reports/plots_overfitting.py": "3797cc0a345b680b1b9aa0ca7a20b4942e4e9b4c10606a5025cb6e69b91844be",
+    "src/reports/results_table.py": "a8be75e216c6d4cb6ac98dcf61fc387a39085cd13871b8321a0aa49f04bca685"
+  },
+  "search_space": {
+    "sample": "{'module_n_layers': 3, 'module_d_token': 384, 'module_d_ffn_factor': 1.8721934188099545, 'module_attention_dropout': 0.27244159149844843, 'module_ffn_dropout': 0.21182739966945235, 'module_residual_dropout': 0.12917882261333122, 'lr': 7.50195444362012e-05, 'optimizer_weight_decay': 0.0004734989304499476}",
+    "distributions": "[('lr', 'FloatDistribution(high=0.001, log=True, low=1e-05, step=None)'), ('module_attention_dropout', 'FloatDistribution(high=0.5, log=False, low=0.0, step=None)'), ('module_d_ffn_factor', 'FloatDistribution(high=2.6666666666666665, log=False, low=0.6666666666666666, step=None)'), ('module_d_token', 'IntDistribution(high=512, log=False, low=64, step=8)'), ('module_ffn_dropout', 'FloatDistribution(high=0.5, log=False, low=0.0, step=None)'), ('module_n_layers', 'IntDistribution(high=4, log=False, low=1, step=1)'), ('module_residual_dropout', 'FloatDistribution(high=0.2, log=False, low=0.0, step=None)'), ('optimizer_weight_decay', 'FloatDistribution(high=0.001, log=True, low=1e-06, step=None)')]"
+  },
+  "budget": {
+    "n_trials": 20,
+    "tune_timeout": 600,
+    "tune_max_samples": 10000
+  },
+  "seed": 42,
+  "models": [
+    "lightgbm",
+    "xgboost",
+    "catboost",
+    "group_default",
+    "group_tuned"
+  ],
+  "folds": [
+    0,
+    1,
+    2
+  ],
+  "task_ids": [
+    363684,
+    363674,
+    363685,
+    363626,
+    363623,
+    363689,
+    363704,
+    363694,
+    363618,
+    363676,
+    363712,
+    363679
+  ],
+  "git_commit": "97b6384eddbefe27ba9a16f46a02566ea3f16d09",
+  "git_dirty": false
+}
