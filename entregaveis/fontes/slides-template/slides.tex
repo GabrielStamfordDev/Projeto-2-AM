@@ -19,8 +19,9 @@
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{xcolor}
+\usepackage{amsmath}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,decorations.pathreplacing}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing,positioning}
 
 \definecolor{cinazul}{RGB}{0, 51, 102}
 \definecolor{azulclaro}{RGB}{204, 224, 245}
@@ -28,30 +29,31 @@
 \definecolor{laranja}{RGB}{204, 102, 0}
 \definecolor{verdeescuro}{RGB}{0, 102, 51}
 
-% Estilos do diagrama do protocolo (definidos fora dos frames).
+% Estilos dos diagramas (definidos fora dos frames).
 \tikzset{
     bloco/.style={minimum height=0.55cm, minimum width=1.5cm, draw=white, line width=0.8pt, inner sep=0pt},
     treino/.style={bloco, fill=azulclaro, text=cinazul},
     teste/.style={bloco, fill=cinzaescuro, text=white},
     etapa/.style={draw=#1, line width=0.8pt, fill=#1!7, rounded corners=2pt, text width=3.4cm, align=center, inner sep=4pt, minimum height=2.4cm, font=\scriptsize},
-    seta/.style={-{Stealth[length=2.2mm]}, thick, draw=black!70}
+    seta/.style={-{Stealth[length=2.2mm]}, thick, draw=black!70},
+    archbox/.style={draw=#1, line width=0.8pt, fill=#1!8, rounded corners=2pt, align=center, inner sep=3.5pt, font=\scriptsize}
 }
 
 \title{Projeto Final: Aprendizagem de Máquina (IF699)}
-\subtitle{Modelo tema: \textbf{[NOME DO MODELO]}}
-\author{Grupo: \textbf{[INTEGRANTES]}}
+\subtitle{Modelo tema: \textbf{FT-Transformer} (\textit{Feature Tokenizer + Transformer})}
+\author{Grupo 6: \textbf{Gabriel Stamford, Matheus, Celso, Pedro}}
 \institute[CIn/UFPE]{Graduação, CIn/UFPE, 2026.2}
-\date{Apresentação}
+\date{Apresentação Final}
 
 \begin{document}
 
 % Slide 1: capa e agenda
-% Apresenta: integrante 1
+% Apresenta: integrante 1 (Gabriel Stamford) - Bloco 1: Slides 1 a 3
 \begin{frame}
     \titlepage
     \vspace{-1.2em}
     \centering\footnotesize
-    Etapa 1: fundamentação teórica do modelo (5 min) \quad $\cdot$ \quad
+    Etapa 1: fundamentação teórica do FT-Transformer (5 min) \quad $\cdot$ \quad
     Etapa 2: estudo experimental em 12 datasets (5 min)
 \end{frame}
 
@@ -60,85 +62,104 @@
 % =====================================================================
 
 % Slide 2: motivação, contexto e intuição
-% Apresenta: integrante 1
+% Apresenta: integrante 1 (Gabriel Stamford)
 \begin{frame}{Etapa 1: motivação, contexto e intuição}
     \begin{columns}[T,onlytextwidth]
         \column{0.55\textwidth}
+        \footnotesize
         \begin{itemize}
-            \item Classificação tabular: \textit{gradient boosting} ainda é referência; novos paradigmas (aprendizado em contexto, MLPs modernas, modelos aditivos, vizinhança, \textit{kernels}).
-            \item Contexto histórico: [trabalhos que originaram o modelo].
-            \item Ideia central em uma frase: [...].
-            \item \textbf{Pergunta:} em quais regimes o modelo [X] é competitivo com LightGBM, XGBoost e CatBoost?
+            \item \textbf{Contexto:} classificação tabular ainda é dominada por \textit{gradient boosting} (LightGBM, XGBoost, CatBoost), devido a colunas heterogêneas e ausência de ordem espacial.
+            \item \textbf{Histórico:} NODE (2020), TabNet (2020), DCN V2 (2020) e AutoInt (2019) $\rightarrow$ \textbf{Gorishniy et al. (NeurIPS 2021)} propõem adaptação simples e forte do Transformer (\textbf{FT-Transformer}).
+            \item \textbf{Ideia central:} converter cada atributo (numérico ou categórico) em um \textit{token} denso $\in \mathbb{R}^d$ e modelar interações de ordem superior entre colunas via autoatenção.
+            \item \textbf{Pergunta:} em quais regimes o FT-Transformer é competitivo com LightGBM, XGBoost e CatBoost?
         \end{itemize}
-        \column{0.45\textwidth}
-        % \includegraphics[width=\linewidth]{caminho/figura_conceitual.png}
-        \centering [diagrama conceitual]
+        \column{0.44\textwidth}
+        \centering
+        \begin{tikzpicture}[font=\scriptsize, node distance=0.25cm]
+            \node[archbox=cinzaescuro, text width=5.4cm] (mlp) {\textbf{MLP / ResNet convencional}\\Concatena $(x^{\text{num}}, x^{\text{cat}})$ num único vetor plano e mistura todas as colunas na 1ª camada};
+            \node[archbox=cinazul, text width=5.4cm, below=0.38cm of mlp] (inp) {\textbf{Instância tabular $x_i$}\\$x_1^{\text{num}}, \dots, x_{k_1}^{\text{num}}$ \quad\textbar\quad $x_1^{\text{cat}}, \dots, x_{k_2}^{\text{cat}}$};
+            \node[archbox=laranja, text width=5.4cm, below=0.35cm of inp] (tok) {\textbf{Feature Tokenizer (1 vetor por coluna)}\\$[b_1 + x_1 W_1, \dots, b_k + e_k^T W_k] \in \mathbb{R}^{k \times d}$};
+            \node[archbox=verdeescuro, text width=5.4cm, below=0.35cm of tok] (att) {\textbf{Autoatenção Multi-Cabeça (MHSA)}\\Pondera afinidades dinâmicas entre pares de colunas e agrega no token \texttt{[CLS]}};
+            \draw[seta] (inp) -- (tok);
+            \draw[seta] (tok) -- (att);
+        \end{tikzpicture}
     \end{columns}
 \end{frame}
 
 % Slide 3: arquitetura, formulação e forma de aprendizado
-% Apresenta: integrante 2
+% Apresenta: integrante 1 (Gabriel Stamford) -> transiciona para integrante 2 (Matheus)
 \begin{frame}{Etapa 1: arquitetura, formulação e forma de aprendizado}
     \begin{columns}[T,onlytextwidth]
-        \column{0.5\textwidth}
+        \column{0.49\textwidth}
         \centering
-        % \includegraphics[width=\linewidth]{caminho/diagrama_arquitetura.png}
-        [diagrama de blocos da arquitetura]
-        \column{0.5\textwidth}
+        \begin{tikzpicture}[font=\scriptsize]
+            \node[archbox=cinzaescuro, text width=5.7cm] (x) at (0, 4.1) {\textbf{Entrada:} $k$ atributos ($x^{\text{num}}, x^{\text{cat}}$)};
+            \node[archbox=cinazul, text width=5.7cm] (ft) at (0, 3.1) {\textbf{Feature Tokenizer:} $T_j = b_j + x_j W_j$ (num.) / $b_j + e_j^T W_j$ (cat.) $\in \mathbb{R}^d$};
+            \node[archbox=laranja, text width=5.7cm] (cls) at (0, 2.1) {\textbf{Sequência + \texttt{[CLS]}:} $T_0 = \text{stack}[\texttt{[CLS]}, T_1, \dots, T_k] \in \mathbb{R}^{(k+1)\times d}$};
+            \node[archbox=verdeescuro, text width=5.7cm] (tr) at (0, 1.0) {\textbf{$L$ Blocos PreNorm Transformer:} $\tilde{T}_l = T_{l-1} + \text{Drop}(\text{MHSA}(\text{LN}(T_{l-1})))$, $T_l = \tilde{T}_l + \text{Drop}(\text{ReGLU}(\text{LN}(\tilde{T}_l)))$};
+            \node[archbox=cinazul, text width=5.7cm] (hd) at (0, -0.05) {\textbf{Cabeça:} $\hat{p} = \text{Softmax}(\text{Linear}(\text{ReLU}(\text{LN}(T_L^{\text{[CLS]}}))))$};
+            \draw[seta] (x) -- (ft);
+            \draw[seta] (ft) -- (cls);
+            \draw[seta] (cls) -- (tr);
+            \draw[seta] (tr) -- (hd);
+        \end{tikzpicture}
+        \column{0.49\textwidth}
         \footnotesize
         \begin{itemize}
-            \item Função de perda e regularização: [...]
-            \item Como aprende: [treino por gradiente, pré-treino, boosting, ...]
-            \item Representação dos padrões: [embeddings, funções de forma, vizinhanças, ...]
-            \item Categóricos e valores ausentes: [tratamento]
+            \item \textbf{Perda e regularização:} entropia cruzada via \texttt{AdamW} (sem decaimento $L_2$ no tokenizer, \texttt{LayerNorm} e vieses); Dropout na atenção/FFN/residual e \textit{early stopping} (paciência $16$).
+            \item \textbf{Como aprende:} treino do zero por gradiente em \textit{mini-batches} (\texttt{batch\_size = 256}, \texttt{max\_epochs = 300}).
+            \item \textbf{Representação:} vetores contínuos por coluna e interações contextuais suaves (vs.\ cortes ortogonais de GBDTs).
+            \item \textbf{Categóricos e ausentes:} \texttt{FTT\_D\_Classifier} usa quantis (num.) + embeddings (cat.); ausentes numéricos via \texttt{ImputedClassifier} (mediana do treino + indicador \texttt{\_\_ausente}).
         \end{itemize}
     \end{columns}
 \end{frame}
 
 % Slide 4: complexidade e hiperparâmetros
-% Apresenta: integrante 2
+% Apresenta: integrante 2 (Matheus) - Slides 4 e 5
 \begin{frame}{Etapa 1: complexidade e hiperparâmetros}
-    \footnotesize
-    \begin{tabular}{l c c p{5.2cm}}
+    \scriptsize
+    \begin{tabular}{l c c p{5.9cm}}
         \toprule
         \textbf{Operação} & \textbf{Tempo} & \textbf{Memória} & \textbf{Observação} \\
         \midrule
-        Treino     & O(...) & O(...) & [crescimento com n e p] \\
-        Inferência & O(...) & O(...) & [latência típica; pico observado: [GB]] \\
+        Treino     & $\mathcal{O}(E\,n\,L(k^2 d + k d^2))$ & $\mathcal{O}(B\,n_{\text{heads}}\,k^2 + k d)$ & Linear em $n$, quadrático em $k$ (excluiu $k > 1.600$). \\
+        Inferência & $\mathcal{O}(L(k^2 d + k d^2))$ & $\mathcal{O}(B\,n_{\text{heads}}\,k^2)$ & Mediana $0{,}17$~s/fold (36 folds); GPU T4 $15$~GiB sem OOM (VRAM não instrumentada). \\
         \bottomrule
     \end{tabular}
-    \\[0.6em]
-    \begin{tabular}{l p{2.2cm} p{3.4cm} p{4.0cm}}
+    \\[0.55em]
+    \begin{tabular}{l c p{3.2cm} p{5.0cm}}
         \toprule
         \textbf{Hiperparâmetro} & \textbf{Padrão} & \textbf{Faixa de busca} & \textbf{Efeito esperado} \\
         \midrule
-        {}[hp1] & [...] & [...] & [viés e variância] \\
-        {}[hp2] & [...] & [...] & [tempo de treino] \\
+        \texttt{module\_n\_layers} & $3$ & Inteiro $[1, 4]$ (linear) & Profundidade da atenção (viés vs.\ variância). \\
+        \texttt{module\_d\_token} & $192$ & $[64, 512]$, passo $8$ & Capacidade por coluna; passo $8$ p/ $n_{\text{heads}}=8$; custo $\mathcal{O}(d^2)$. \\
+        \texttt{lr} (\texttt{AdamW}) & $10^{-4}$ & $[10^{-5}, 10^{-3}]$ (log) & Estabilidade de convergência em lotes de $256$. \\
+        \texttt{attention\_dropout} & $0{,}2$ & $[0{,}0;\; 0{,}5]$ (linear) & Regularização dos mapas de atenção. \\
         \bottomrule
     \end{tabular}
-    \\[0.4em]
-    Fonte das faixas (a priori): [artigo, documentação, TabArena].
+    \\[0.35em]
+    \footnotesize Demais 4 parâmetros da busca: \texttt{d\_ffn\_factor} $[2/3, 8/3]$ (padrão $4/3$), \texttt{ffn\_dropout} $[0, 0{,}5]$ ($0{,}1$), \texttt{residual\_dropout} $[0, 0{,}2]$ ($0{,}0$), \texttt{weight\_decay} $[10^{-6}, 10^{-3}]$ ($10^{-5}$). Fonte a priori: Gorishniy et al. (2021), Tabelas 12 e 13(A).
 \end{frame}
 
 % Slide 5: literatura, aplicações e limitações
-% Apresenta: integrante 3
+% Apresenta: integrante 2 (Matheus)
 \begin{frame}{Etapa 1: posicionamento, aplicações e limitações}
     \begin{columns}[T,onlytextwidth]
         \column{0.5\textwidth}
         \textbf{Literatura (2023 a 2026)}
         \footnotesize
         \begin{itemize}
-            \item Trabalhos correlatos: [A], [B], [C].
-            \item Diferenciais do modelo [X]: [...].
-            \item Posição no TabArena: [...].
+            \item \textbf{Correlatos:} GBDTs \textit{tuned defaults} (\texttt{pytabkit}, Holzmüller et al., 2024), RealMLP (NeurIPS 2024), TabM (ICLR 2025), TabPFN-3.5 e TabICL v2.
+            \item \textbf{Diferenciais:} arquitetura pura de atenção sobre atributos, importância nativa via atenção do \texttt{[CLS]} e integração multimodal ponta a ponta.
+            \item \textbf{TabArena (NeurIPS 2025):} forte baseline neural em porte médio/grande, mas superado em eficiência pelos GBDTs e arquiteturas neurais mais recentes.
         \end{itemize}
         \column{0.5\textwidth}
         \textbf{Aplicações e limitações}
         \footnotesize
         \begin{itemize}
-            \item Aplicações: [domínios e casos de uso].
-            \item Limites de n, p e número de classes.
-            \item Requisitos: [GPU, memória, licença de pesos].
+            \item \textbf{Aplicações:} tabelas heterogêneas com $n \ge 2.500$ ou pipelines multimodais (imagem/texto + tabela).
+            \item \textbf{Limites:} $k$ elevado (atenção $\mathcal{O}(k^2)$), amostras pequenas ($n < 2.500$, poucos lotes/época), $2$--$3$ classes avaliadas aqui; exige \texttt{ImputedClassifier} para \texttt{NaN}.
+            \item \textbf{Requisitos:} GPU recomendada em $n > 10\text{k}$--$50\text{k}$; código aberto (\texttt{pytabkit} Apache-2.0); \textbf{sem pesos pré-treinados}.
         \end{itemize}
     \end{columns}
 \end{frame}
@@ -148,18 +169,19 @@
 % =====================================================================
 
 % Slide 6: datasets, sistemas e métricas
-% Apresenta: integrante 3
+% Apresenta: integrante 3 (Celso) - Slides 6 a 9
 \begin{frame}{Etapa 2: datasets, sistemas e métricas}
+    \footnotesize
     \begin{itemize}
-        \item \textbf{Datasets:} 12 do TabArena-v0.1 (4 pequenos, 4 médios, 4 grandes), escolhidos pelo catálogo antes de qualquer resultado; critério: [...]; regime grande: [decisão sobre o SDSS17].
-        \item \textbf{Sistemas:} [X] padrão e [X] com busca; LightGBM, XGBoost e CatBoost (TD).
-        \item \textbf{Busca:} Optuna (TPE) no treino de cada fold externo, 20 tentativas, CV interna 3, 600 s por fold (tempo efetivo: [...]), subamostra de até 10.000.
-        \item \textbf{Métricas:} AUC OvO (primária), ACC, G-Mean, CE e custo.
+        \item \textbf{Datasets:} 12 do TabArena-v0.1 (4 pequenos, 4 médios, 4 grandes), escolhidos a priori; $4$ com \texttt{NaN} / $8$ sem; $6$ baixa / $6$ alta taxa categórica ($25\%$); excluídos \texttt{Bioresponse}/\texttt{hiva\_agnostic} ($p > 1.600$); \textbf{regime grande:} sem \texttt{SDSS17} ($n = 78.053 > 50\text{k} \to$ $4$ binários, aviso aceito).
+        \item \textbf{Sistemas:} FT-Transformer padrão (\texttt{group\_default}) e com busca (\texttt{group\_tuned}); LightGBM, XGBoost e CatBoost (padrões TD do \texttt{pytabkit}, todos via \texttt{ImputedClassifier}).
+        \item \textbf{Busca:} Optuna (TPE, \texttt{seed=42}) no treino de cada fold externo, 20 tentativas, CV interna 3, limite 600~s/fold (tempo efetivo: média \texttt{482,5 s}, máx.\ \texttt{717,2 s}), subamostra de até 10.000 (ajuste final em $100\%$ do treino externo).
+        \item \textbf{Métricas:} AUC OvO (primária), Acurácia, G-Mean, Entropia Cruzada (CE) e custo (\texttt{tune + fit + predict}).
     \end{itemize}
 \end{frame}
 
 % Slide 7: protocolo de treino, validação e teste
-% Apresenta: integrante 3
+% Apresenta: integrante 3 (Celso)
 \begin{frame}{Etapa 2: protocolo de treino, validação e teste (CV aninhada)}
     \centering
     \resizebox{\textwidth}{!}{%
@@ -201,123 +223,121 @@
     \draw[seta] (e2) to (e3);
     \draw[seta] (e3) to (e4);
     \end{tikzpicture}}
-    \\[0.3em]
-    \footnotesize Lock: commit [hash] (anterior aos resultados, commit [hash]); execuções em \texttt{test\_log.csv}: [n]; \texttt{check\_protocol}: [aprovado]. Declarados a priori: [espaço de busca, datasets dos estudos, grades].
+    \\[0.25em]
+    \scriptsize Lock: commit \texttt{d7da0af} (congelou \texttt{97b6384}, anterior aos resultados \texttt{707cba5}); execuções em \texttt{test\_log.csv}: \texttt{1} (0 retomadas); \texttt{check\_protocol}: \textbf{\texttt{APROVADO}}. Declarados a priori (\texttt{fd5867b}): espaço de busca, 3 datasets (\texttt{363674}, \texttt{363623}, \texttt{363676}), grades.
 \end{frame}
 
 % Slide 8: overfitting e viés-variância
-% Apresenta: integrante 4
+% Apresenta: integrante 3 (Celso)
 \begin{frame}{Etapa 2: overfitting e viés-variância}
     \begin{columns}[T,onlytextwidth]
-        \column{0.5\textwidth}
-        \footnotesize
+        \column{0.48\textwidth}
+        \scriptsize
         \begin{tabular}{l c c c}
             \toprule
             \textbf{Sistema} & \textbf{Treino} & \textbf{Validação} & \textbf{Lacuna} \\
             \midrule
-            {}[X] padrão    & 0,xxx & 0,xxx & 0,0xx \\
-            {}[X] com busca & 0,xxx & 0,xxx & 0,0xx \\
-            LightGBM (TD)   & 0,xxx & 0,xxx & 0,0xx \\
-            XGBoost (TD)    & 0,xxx & 0,xxx & 0,0xx \\
-            CatBoost (TD)   & 0,xxx & 0,xxx & 0,0xx \\
+            \texttt{group\_default} & $0{,}8468$ & $0{,}8122$ & $0{,}0346$ \\
+            \texttt{group\_tuned}*  & $0{,}8608$ & $0{,}8351$* & $0{,}0256$ \\
+            LightGBM (TD)           & $0{,}9342$ & $0{,}8472$ & $0{,}0869$ \\
+            XGBoost (TD)            & $0{,}9491$ & $0{,}8235$ & $0{,}1256$ \\
+            CatBoost (TD)           & $0{,}9329$ & $0{,}8497$ & $0{,}0831$ \\
             \bottomrule
         \end{tabular}
-        \\[0.4em]
-        AUC OvO, CV interna no treino; lacuna $> 0$ indica overfitting.
-        \column{0.5\textwidth}
+        \\[0.35em]
+        AUC OvO, 108 pares na CV interna; lacuna $> 0$ indica overfitting. *Validação otimista (mesmos folds da busca).
+        \column{0.50\textwidth}
         \centering
-        % \includegraphics[width=\linewidth]{caminho/curva_grupo_<task>.png}
-        [curva de validação do modelo tema com a escolha pela regra de 1 EP]
+        \includegraphics[width=0.98\linewidth]{../../../results/figures/curva_grupo_363623.png}
     \end{columns}
-    \vspace{0.4em}
-    \footnotesize Leitura: [onde a lacuna é maior; melhor média vs.\ 1 EP; classes com menor recall na validação; cautelas com modelos de contexto ou de vizinhança e com a validação otimista do sistema com busca].
+    \vspace{0.25em}
+    \scriptsize \textbf{Leitura:} lacuna é maior nos datasets pequenos (GBDTs $0{,}09$--$0{,}16$ vs.\ FTT $0{,}04$--$0{,}05$) e cai com $n$; regra de 1 EP simplifica todas as 6 curvas (em \texttt{churn}, camadas $2 \to 1 \in [1, 4]$); na validação de \texttt{churn}, \texttt{group\_tuned} lidera o recall da classe rara \texttt{Yes} ($0{,}764$ vs.\ $0{,}484$ XGB), mas colapsa limiar em \texttt{hazelnut} (G-Mean $0$).
 \end{frame}
 
 % Slide 9: resultados no teste (média, desvio e posto médio)
-% Apresenta: integrante 4
+% Apresenta: integrante 3 (Celso) -> transiciona para integrante 4 (Pedro)
 \begin{frame}{Etapa 2: resultados no teste (avaliação final única)}
     \begin{columns}[T,onlytextwidth]
-        \column{0.6\textwidth}
-        \footnotesize
+        \column{0.58\textwidth}
+        \scriptsize
         \setlength{\tabcolsep}{3pt}
         \begin{tabular}{l c c c}
             \toprule
             \textbf{Sistema} & \textbf{AUC OvO} & \textbf{Posto médio} & \textbf{Tempo (s)} \\
             \midrule
-            {}[X] padrão    & 0,xx $\pm$ 0,0xx & N/A  & xxx \\
-            {}[X] com busca & 0,xx $\pm$ 0,0xx & x,xx & xxx \\
-            LightGBM (TD)   & 0,xx $\pm$ 0,0xx & x,xx & xxx \\
-            XGBoost (TD)    & 0,xx $\pm$ 0,0xx & x,xx & xxx \\
-            CatBoost (TD)   & 0,xx $\pm$ 0,0xx & x,xx & xxx \\
+            \texttt{group\_default} & $0{,}8193 \pm 0{,}1190$ & N/A    & $20{,}4$ \\
+            \texttt{group\_tuned}   & $0{,}8407 \pm 0{,}0842$ & $2{,}67$ & $519{,}3$ \\
+            LightGBM (TD)           & $0{,}8607 \pm 0{,}0896$ & $2{,}25$ & $1{,}7$ \\
+            XGBoost (TD)            & $0{,}8421 \pm 0{,}1038$ & $3{,}00$ & $2{,}1$ \\
+            CatBoost (TD)           & $0{,}8598 \pm 0{,}0883$ & $2{,}08$ & $4{,}1$ \\
             \bottomrule
         \end{tabular}
-        \\[0.3em]
-        Média $\pm$ desvio entre os [N] datasets completos; posto médio entre os 4 sistemas da comparação principal.
-        \column{0.4\textwidth}
+        \\[0.35em]
+        \footnotesize Média $\pm$ desvio entre os \textbf{12} datasets completos (180/180 \texttt{ok}); tempo médio/fold; posto entre $k=4$ sistemas (\texttt{group\_default} fora para não distorcer ranks). \texttt{group\_tuned} teve \textbf{5} primeiros lugares (maior $n_{\text{first}}$), mas queda em \texttt{hazelnut} ($0{,}793$ vs.\ $0{,}97$) puxa a média.
+        \column{0.41\textwidth}
         \centering
-        % \includegraphics[width=\linewidth]{caminho/postos_por_dataset.png}
-        [postos por dataset (12 datasets)]
+        \includegraphics[width=\linewidth]{../../../results/figures/postos_por_dataset.png}
     \end{columns}
 \end{frame}
 
 % Slide 10: vitórias, empates e derrotas; padrão vs. com busca
-% Apresenta: integrante 5
+% Apresenta: integrante 4 (Pedro) - Slides 10 a 12
 \begin{frame}{Etapa 2: vitórias, empates e derrotas; padrão vs.\ com busca}
     \begin{columns}[T,onlytextwidth]
-        \column{0.5\textwidth}
+        \column{0.48\textwidth}
         \footnotesize
-        \begin{tabular}{l c c c}
+        \begin{tabular}{l c c c c}
             \toprule
-            \textbf{[X] com busca vs.} & \textbf{V} & \textbf{E} & \textbf{D} \\
+            \textbf{\texttt{group\_tuned} vs.} & \textbf{V} & \textbf{E} & \textbf{D} & \textbf{tol $0{,}005$} \\
             \midrule
-            LightGBM (TD) & x & x & x \\
-            XGBoost (TD)  & x & x & x \\
-            CatBoost (TD) & x & x & x \\
+            LightGBM (TD) & $5$ & $0$ & $7$ & $2 / 7 / 3$ \\
+            XGBoost (TD)  & $6$ & $0$ & $6$ & $5 / 3 / 4$ \\
+            CatBoost (TD) & $5$ & $0$ & $7$ & $2 / 5 / 5$ \\
             \bottomrule
         \end{tabular}
-        \\[0.3em]
-        Contagem por dataset (média dos 3 folds); regra de empate: [...].
-        \column{0.5\textwidth}
+        \\[0.4em]
+        \scriptsize Contagem em $N = 12$ datasets (média 3 folds); regra principal: empate exato (\texttt{tol = 0,0}); coluna direita mostra sensibilidade (\texttt{tol = 0,005}): $7/12$ vs.\ LightGBM viram empates técnicos.
+        \column{0.50\textwidth}
         \footnotesize
         \begin{itemize}
-            \item Busca melhora em [x], empata em [x] e piora em [x] datasets.
-            \item Diferença média (\texttt{ablation\_summary}): [valor]; tempo médio de busca: [valor].
-            \item A busca compensa? [resposta baseada nos números].
-            \item Métrica secundária ([...]): [as contagens se mantêm?].
+            \item \textbf{Ablação (AUC OvO):} busca melhora em \textbf{5}, empata em \textbf{0} e piora em \textbf{7} datasets.
+            \item \textbf{Diferença média:} $+0{,}0213$ ($0{,}8193 \to 0{,}8407$); tempo médio de busca: $482{,}5$~s/fold.
+            \item \textbf{Compensa?} Não na mediana (diferença mediana $-0{,}0001$); ganho vem quase todo de \texttt{hazelnut} ($+0{,}2527$).
+            \item \textbf{Métricas secundárias:} placar \textbf{inverte a favor de \texttt{group\_tuned}}: em \textbf{G-Mean}, vence \textbf{8/0/4} vs.\ LightGBM/XGBoost (posto $2{,}25$; ablação $8/1/3$); em \textbf{CE}, vence \textbf{7/0/5} vs.\ XGBoost/CatBoost (posto $2{,}42$).
         \end{itemize}
     \end{columns}
 \end{frame}
 
 % Slide 11: regimes e custo vs. desempenho
-% Apresenta: integrante 5
+% Apresenta: integrante 4 (Pedro)
 \begin{frame}{Etapa 2: análise por regime e custo vs.\ desempenho}
     \begin{columns}[T,onlytextwidth]
-        \column{0.5\textwidth}
+        \column{0.51\textwidth}
         \centering
-        % \includegraphics[width=\linewidth]{caminho/regime_tamanho.png}
-        [desempenho por regime: tamanho, classes, categóricos, ausentes]
-        \\[0.3em]
-        \footnotesize Datasets por célula: [...] (4 por regime de tamanho).
-        \column{0.5\textwidth}
+        \includegraphics[width=\linewidth]{../../../results/figures/regime_tamanho.png}
+        \\[0.2em]
+        \scriptsize Destaque no \textbf{regime médio} ($1^\circ$ em média $0{,}9320$ e posto $1{,}75$) e competitivo com alta taxa categórica ($0{,}8396$) e \texttt{NaN} ($0{,}8397$); perde no pequeno ($0{,}8215$, $n=4$).
+        \column{0.47\textwidth}
         \centering
-        % \includegraphics[width=\linewidth]{caminho/custo_vs_desempenho.png}
-        [tempo total mediano por fold (escala log) vs.\ AUC OvO média]
-        \\[0.3em]
-        \footnotesize Posição do modelo do grupo na fronteira de Pareto: [...].
+        \includegraphics[width=\linewidth]{../../../results/figures/custo_vs_desempenho.png}
+        \\[0.2em]
+        \scriptsize \textbf{Fronteira de Pareto:} LightGBM ($1{,}38$~s mediano/dataset, AUC $0{,}8607$) e CatBoost dominam; \texttt{group\_tuned} ($631{,}5$~s, $\approx 456\times$ mais lento) fica à extrema direita.
     \end{columns}
 \end{frame}
 
 % Slide 12: conclusões e limites
-% Apresenta: todos
+% Apresenta: todos (fechamento por integrante 4 / equipe)
 \begin{frame}{Conclusões e limites}
+    \footnotesize
     \begin{itemize}
-        \item Posição do modelo: [resumo em uma frase, com posto médio e vitórias, empates e derrotas].
-        \item Onde é competitivo e onde perde: [regimes e exemplos].
-        \item \textbf{Limites:} 12 datasets, sem teste de hipótese: [o que pode e o que não pode ser concluído; diferenças frente ao desvio entre folds].
-        \item Ameaças à validade: [assimetria de busca, imputação, subamostragem, poucos datasets por regime, estudos em um único fold externo].
+        \item \textbf{Posição do modelo:} AUC OvO $0{,}8407 \pm 0{,}0842$, posto médio $2{,}67$ (líder isolado em \textbf{5} bases; $6/0/6$ vs.\ XGBoost, $5/0/7$ vs.\ LightGBM/CatBoost); sobe ao \textbf{$2^\circ$ posto} em G-Mean ($2{,}25$) e CE ($2{,}42$).
+        \item \textbf{Onde é competitivo e onde perde:} lidera no \textbf{regime médio} (posto $1{,}75$: \texttt{churn}, \texttt{polish\_bankruptcy}, \texttt{students\_dropout}) e rivaliza com LightGBM em alta taxa categórica e \texttt{NaN}; perde no \textbf{pequeno} (\texttt{hazelnut}, \texttt{maternal}) e no custo ($\approx 8$~min/fold em GPU T4).
+        \item \textbf{Limites ($N = 12$, sem teste de hipótese):} descreve apenas estas 12 bases; em $7/12$ bases vs.\ LightGBM a diferença ($\le 0{,}005$) é menor que o desvio entre folds ($0{,}001$--$0{,}037$) e postos mudam com a métrica.
+        \item \textbf{Ameaças à validade:} assimetria de busca ($20$ tentativas vs.\ TD fixo), imputação uniforme via \texttt{ImputedClassifier}, subamostra $10.000$ na busca, $2$--$6$ bases por estrato e estudos em $1$ fold externo.
     \end{itemize}
-    \vspace{0.3em}
-    \footnotesize Repositório: \texttt{[link]} (template \texttt{projeto-final-IF699-2026.2}) \quad Contato: [e-mails dos integrantes]
+    \vspace{0.25em}
+    \scriptsize Repositório: \texttt{github.com/GabrielStamfordDev/Projeto-2-AM} (template \texttt{projeto-final-IF699-2026.2}) \\
+    Contato: \texttt{gabrielstamford21@hotmail.com}, \texttt{matheus.augustomnt@gmail.com} \quad [completar e-mails de Celso e Pedro]
 \end{frame}
 
 \end{document}
