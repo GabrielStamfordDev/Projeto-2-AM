@@ -223,11 +223,54 @@
     \draw[seta] (e2) to (e3);
     \draw[seta] (e3) to (e4);
     \end{tikzpicture}}
-    \\[0.25em]
+    \vspace{0.25em}
     \scriptsize Lock: commit \texttt{d7da0af} (congelou \texttt{97b6384}, anterior aos resultados \texttt{707cba5}); execuções em \texttt{test\_log.csv}: \texttt{1} (0 retomadas); \texttt{check\_protocol}: \textbf{\texttt{APROVADO}}. Declarados a priori (\texttt{fd5867b}): espaço de busca, 3 datasets (\texttt{363674}, \texttt{363623}, \texttt{363676}), grades.
 \end{frame}
 
-% Slide 8: overfitting e viés-variância
+% Slide 8: estudo de sensibilidade e estudo específico do modelo
+% Apresenta: integrante 3 (Celso)
+\begin{frame}{Etapa 2: sensibilidade e estudo específico (\texttt{cv\_grid})}
+    \begin{columns}[T,onlytextwidth]
+        \column{0.53\textwidth}
+        \scriptsize
+        \textbf{Estudo Específico (\texttt{module\_d\_token} --- Feature Tokenizer)}\\[0.2em]
+        \setlength{\tabcolsep}{3pt}
+        \begin{tabular}{l c c c c}
+            \toprule
+            \textbf{Dataset (Regime)} & $\mathbf{d = 64}$ & $\mathbf{d = 128}$ & $\mathbf{d = 192}$* & $\mathbf{d = 256}$ \\
+            \midrule
+            \texttt{hazelnut} (peq., $1{,}1\text{k}$) & $\mathbf{0{,}7218}$ & $0{,}6283$ & $0{,}5561$ & $0{,}5846$ \\
+            \texttt{churn} (méd., $2{,}2\text{k}$)    & $0{,}8885$ & $0{,}9030$ & $0{,}8990$ & $\mathbf{0{,}9032}$ \\
+            \texttt{heloc} (gde., $4{,}6\text{k}$)    & $\mathbf{0{,}7970}$ & $0{,}7873$ & $0{,}7955$ & $0{,}7958$ \\
+            \bottomrule
+        \end{tabular}
+        \\[0.2em]
+        {\tiny AUC OvO média na CV interna (fold externo 0); *$d=192$ é o padrão de \texttt{group\_default}.}\\[0.35em]
+        \begin{itemize}\scriptsize
+            \item \textbf{Pequeno (\texttt{hazelnut}):} $d=64$ evita sobreparametrização ($\mathcal{O}(d^2)$) e eleva a validação em $\mathbf{+0{,}1657}$ sobre o padrão ($0{,}5561 \to 0{,}7218$).
+            \item \textbf{Médio (\texttt{churn}):} $d=64$ subajusta ($\text{G-Mean } 0{,}776$); larguras $d \ge 128$ elevam AUC para $0{,}9032$ e G-Mean para $\mathbf{0{,}8419}$.
+            \item \textbf{Grande (\texttt{heloc}):} estável em toda a grade ($0{,}787$--$0{,}797$).
+        \end{itemize}
+        \column{0.45\textwidth}
+        \scriptsize
+        \textbf{Sensibilidade 1 e 2 (Grades a priori)}\\[0.25em]
+        \begin{itemize}\scriptsize
+            \item \textbf{1. \texttt{module\_attention\_dropout} $\in [0{,}0;\; 0{,}5]$:}
+            \begin{itemize}\tiny
+                \item Regularização nítida em \texttt{churn}: treino cai ($0{,}981 \to 0{,}963$) e validação atinge pico em $\mathbf{0{,}4}$ ($\text{AUC } \mathbf{0{,}9013}$, G-Mean $0{,}831$), caindo em $0{,}5$ ($0{,}8870$).
+                \item Em \texttt{hazelnut} e \texttt{heloc}, o padrão $0{,}2$ já é ótimo.
+            \end{itemize}
+            \vspace{0.2em}
+            \item \textbf{2. Taxa de aprendizado \texttt{lr} $\in [10^{-5},\; 10^{-3}]$:}
+            \begin{itemize}\tiny
+                \item \textbf{Pequeno ($\approx 4$ lotes/época):} alta sensibilidade; $\text{lr} \ge 3\cdot 10^{-4}$ diverge ($\text{AUC} < 0{,}49$), enquanto $\text{lr} = 3\cdot 10^{-5}$ sobe validação para $\mathbf{0{,}5995}$.
+                \item \textbf{Médio e Grande ($9$--$19$ lotes/época):} robusto em toda a faixa ($\text{AUC } 0{,}897$--$0{,}903$ em \texttt{churn}, com pico de G-Mean $\mathbf{0{,}8596}$ em $3\cdot 10^{-4}$; e $0{,}793$--$0{,}797$ em \texttt{heloc}).
+            \end{itemize}
+        \end{itemize}
+    \end{columns}
+\end{frame}
+
+% Slide 9: overfitting e viés-variância
 % Apresenta: integrante 3 (Celso)
 \begin{frame}{Etapa 2: overfitting e viés-variância}
     \begin{columns}[T,onlytextwidth]
