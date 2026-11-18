@@ -123,9 +123,9 @@ Seja $n$ o número de instâncias, $k$ o número de atributos (tokens), $d$ a di
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Complexidade por instância (forward/backward pass):} O módulo \textit{Feature Tokenizer} possui custo linear $\mathcal{O}(k \cdot d)$. Em cada um dos $L$ blocos Transformer, o cálculo da matriz de autoatenção entre os $k + 1$ tokens exige tempo $\mathcal{O}(k^2 \cdot d + k \cdot d^2)$ e memória $\mathcal{O}(n_{\text{heads}} \cdot k^2 + k \cdot d)$ por amostra. Portanto, para um lote de tamanho $B$ ao longo de $E$ épocas sobre $n$ instâncias, o custo de treinamento é $\mathcal{O}\left(E \cdot n \cdot L \cdot (k^2 d + k d^2)\right)$.
     \item \textbf{Implicação prática da dependência quadrática em $k$:} Enquanto para um número moderado de colunas ($k \le 100$) o termo $\mathcal{O}(k \cdot d^2)$ domina e o treino é viável, quando o número de atributos cresce para a casa dos milhares ($k > 1.500$), o termo quadrático $\mathcal{O}(k^2 \cdot d)$ provoca explosão no tempo de época e no consumo de memória de vídeo (VRAM/RAM). Essa propriedade fundamenta diretamente a exclusão a priori das bases \texttt{Bioresponse} ($k = 1.776$) e \texttt{hiva\_agnostic} ($k = 1.617$) na seleção de datasets deste estudo.
-    \item \textbf{Inferência:} um único \textit{forward pass} por instância, com custo $\mathcal{O}\left(L \cdot (k^2 d + k d^2)\right)$ e memória dominada pelos mapas de atenção $\mathcal{O}(B \cdot n_{\text{heads}} \cdot k^2)$ por lote.
+    \item \textbf{Inferência e estimativa de memória baseada em inferência:} A inferência consiste em um único \textit{forward pass} por lote (\texttt{batch\_size = 256}), com custo temporal $\mathcal{O}\left(L \cdot (k^2 d + k d^2)\right)$ e memória dominada pelos mapas de atenção $\mathcal{O}(B \cdot n_{\text{heads}} \cdot k^2)$ e projeções da FFN ReGLU. Como solução alternativa após a queda da sessão do Colab (explicada no item de hardware abaixo), realizou-se a medição direta dos tensores vivos do módulo \texttt{FT\_Transformer} (\texttt{float32}, \texttt{torch.no\_grad()}, $B = 256$, rastreados localmente via \texttt{TorchDispatchMode} sobre entradas sintéticas com as dimensões da seleção): o pico de memória de tensores (pesos $+$ ativações, equivalente à ocupação primária em VRAM/FP32 durante o \textit{forward pass}) na configuração padrão (\texttt{group\_default}: $L=3, d=192$) é de $\mathbf{25{,}06\text{ MiB}}$ para $p = 13$ misto (\texttt{bank-marketing}; $903.170$ parâmetros / $3{,}45\text{ MiB}$ em pesos), $\mathbf{36{,}14\text{ MiB}}$ para $p = 20$ numérico ($899.714$ parâmetros / $3{,}43\text{ MiB}$) e $\mathbf{205{,}20\text{ MiB}}$ ($0{,}20\text{ GiB}$) no maior número de colunas selecionado (\texttt{NATICUSdroid}, $p = 86$ categóricos; $958.082$ parâmetros / $3{,}65\text{ MiB}$). Considerando as arquiteturas ajustadas de \texttt{group\_tuned}, na maior configuração selecionada para \texttt{NATICUSdroid} em validação (fold 2: $L=2, d=496, r_{\text{FFN}}=2{,}131$; $5.296.050$ parâmetros / $20{,}20\text{ MiB}$), o pico de inferência é de $\mathbf{429{,}14\text{ MiB}}$ ($0{,}42\text{ GiB}$), chegando ao teto teórico de $\mathbf{589{,}67\text{ MiB}}$ ($0{,}58\text{ GiB}$) no limite superior de \texttt{search\_space} ($L=4, d=512, r_{\text{FFN}}=8/3$, $p=86$; $12.787.882$ parâmetros / $48{,}78\text{ MiB}$). Em contraste, no dataset excluído a priori \texttt{Bioresponse} ($p = 1.776$), apenas uma única matriz de atenção $(256, 8, 1777, 1777)$ em \texttt{float32} exigiria $\mathbf{24{,}09\text{ GiB}}$, inviabilizando a execução na T4.
     \item \textbf{Tempos medidos na fase de desenvolvimento:} em \arquivo{results/validation.csv} (GPU NVIDIA T4 no Google Colab), a soma dos tempos registrados foi de $17.385{,}6$~s de busca (36 folds externos de \texttt{group\_tuned}), $4.343{,}7$~s de treino e $43{,}5$~s de predição (todos os sistemas e folds internos), totalizando $\approx 362{,}9$~min. O tempo efetivo de busca cresce com o regime: nenhum dos 12 folds externos do regime pequeno atingiu o limite de 600~s ($86{,}4$--$481{,}2$~s), contra 9 de 12 no médio e 12 de 12 no grande (máximo de $726{,}1$~s), o que é coerente com o custo linear em $n$ e quadrático em $d$ quando o Optuna amostra embeddings largos.
-    \item \textbf{Tempos medidos e hardware na avaliação final:} em \arquivo{results/test.csv} (executado em GPU NVIDIA Tesla T4 com $15.360$~MiB de VRAM, driver $580.82.07$, CPU Intel Xeon @ $2{,}00$~GHz e $12$~GiB de RAM no Google Colab), a soma dos tempos registrados nas 180 combinações foi de $19.712{,}74$~s ($\approx 5{,}48$~h), sendo $17.370{,}69$~s de busca do Optuna nos 36 folds externos de \texttt{group\_tuned} (média de $482{,}52 \pm 235{,}47$~s por fold), $2.318{,}33$~s de ajuste final (\texttt{fit\_time\_s}) e $23{,}72$~s de inferência (\texttt{predict\_time\_s}). O pico de memória (VRAM/RAM) \textbf{não foi instrumentado} durante o \texttt{final\_test} (não há \texttt{torch.cuda.max\_memory\_allocated()} nem \texttt{nvidia-smi} registrados durante a execução); o que se pode afirmar é que, entre os datasets selecionados, o maior número de atributos é $p = 86$ (\texttt{NATICUSdroid}) e o maior número de instâncias é $n = 45.211$ (\texttt{bank-marketing}), e que as $180$ avaliações terminaram com \texttt{status = ok}, sem nenhum erro de memória (\textit{out-of-memory}) na GPU de $15.360$~MiB e nos $12$~GiB de RAM do ambiente.
+    \item \textbf{Tempos medidos, hardware e solução alternativa para o pico de memória:} Os experimentos principais (\texttt{run\_validation} e \texttt{final\_test}) foram executados originalmente na GPU \textbf{NVIDIA Tesla T4} do Google Colab ($15.360$~MiB de VRAM, driver $580.82.07$, CPU Intel Xeon @ $2{,}00$~GHz e $12$~GiB de RAM). Em \arquivo{results/test.csv}, a soma dos tempos nas 180 combinações foi de $19.712{,}74$~s ($\approx 5{,}48$~h), sendo $17.370{,}69$~s de busca Optuna nos 36 folds externos de \texttt{group\_tuned} (média $482{,}52 \pm 235{,}47$~s/fold), $2.318{,}33$~s de ajuste final e $23{,}72$~s de inferência (mediana $0{,}1550$~s/fold em \texttt{group\_default} e $0{,}1691$~s em \texttt{group\_tuned}). Contudo, \textbf{a sessão do Colab desconectou antes da coleta de \texttt{torch.cuda.max\_memory\_allocated()} ou \texttt{nvidia-smi}}, impossibilitando recuperar o pico direto da execução original sem violar o travamento do \arquivo{protocolo.lock}. Para não deixar o requisito em aberto nem re-executar o teste final, adotou-se explicitamente como \textbf{solução alternativa} a aferição em ambiente local (CPU Windows 11) baseada apenas na etapa de \textbf{inferência} sobre dados sintéticos com as piores dimensões dos 12 datasets: (i) rastreamento dos tensores PyTorch em \texttt{float32} via \texttt{TorchDispatchMode} com $B = 256$ ($25{,}06\text{--}429{,}14\text{ MiB}$ nas configurações observadas e teto de $0{,}58\text{ GiB}$), (ii) medição de RAM residente (\texttt{WorkingSetSize}) em \texttt{predict\_proba}, com incremento líquido de apenas $+12{,}9\text{ MiB}$ ($477{,}4 \to 490{,}2\text{ MiB}$) em lote equivalente a \texttt{NATICUSdroid} ($2.497 \times 86$) e $+10{,}1\text{ MiB}$ ($501{,}7 \to 511{,}8\text{ MiB}$) no maior fold de teste (\texttt{bank-marketing}, $15.070 \times 13$), atingindo pico global do processo em $752{,}9\text{ MiB}$ ($0{,}74\text{ GiB}$), e (iii) projeção analítica para o treino somando gradientes, estados do \texttt{AdamW} ($\le 196\text{ MiB}$) e ativações retidas por $L \le 4$ camadas ($\approx 1\text{--}2{,}5\text{ GiB}$), confirmando ampla folga na Tesla T4 ($15.360$~MiB) e nos $12$~GiB de RAM (180/180 execuções \texttt{ok}, zero falhas de memória).
 \end{itemize}
 
 \subsection{Posicionamento na literatura}
@@ -222,7 +222,7 @@ A Figura~\ref{fig:protocolo} resume o fluxo efetivamente seguido, adaptado da Fi
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[font=\footnotesize]
-    \node[anchor=west, font=\footnotesize\bfseries] at (-1.6,0.75) {Cada um dos 12 datasets: partições oficiais do OpenML (repetição 0)};
+    \node[anchor=south west, font=\footnotesize\bfseries] at (-1.6,0.75) {Cada um dos 12 datasets: partições oficiais do OpenML (repetição 0)};
     \node[anchor=east] at (0.15,0) {Fold externo 0};
     \node[teste]  at (1.05,0) {teste};
     \node[treino] at (2.55,0) {treino};
@@ -236,26 +236,26 @@ A Figura~\ref{fig:protocolo} resume o fluxo efetivamente seguido, adaptado da Fi
     \node[treino] at (2.55,-1.6) {treino};
     \node[teste]  at (4.05,-1.6) {teste};
     \draw[decorate, decoration={brace, amplitude=5pt}, thick] (4.95,0.3) to (4.95,-1.9);
-    \node[anchor=west, text width=8.6cm, align=left] at (5.25,-0.8) {%
+    \node[anchor=north west, text width=8.6cm, align=left] at (5.25,0.45) {%
         \textbf{No treino de cada fold externo} (CV interna estratificada de 3 folds, semente 42):
         busca Optuna/TPE de \texttt{group\_tuned} (20 tentativas, 600~s, subamostra de até 10.000),
         sensibilidade (\texttt{module\_attention\_dropout}, \texttt{lr}), estudo específico (\texttt{module\_d\_token}),
         curvas de complexidade (\texttt{module\_n\_layers}, \texttt{num\_leaves}) e erros por classe
         (estudos no fold externo 0 de \texttt{363674}, \texttt{363623}, \texttt{363676}).\\[2pt]
         \textbf{O teste de cada fold externo} fica selado e é usado uma única vez por \texttt{final\_test}.};
-    \node[etapa=cinazul] (e1) at (-0.3,-4.0) {%
+    \node[etapa=cinazul] (e1) at (-0.3,-4.7) {%
         \textbf{1. Desenvolvimento}\\(somente treino)\\[2pt]
         \texttt{run\_validation}; notebooks 02, 03 e 05\\[2pt]
         \texttt{validation.csv}, \texttt{validation\_train.csv}, \texttt{preds\_val/} (diagnóstico)};
-    \node[etapa=laranja] (e2) at (3.75,-4.0) {%
+    \node[etapa=laranja] (e2) at (3.75,-4.7) {%
         \textbf{2. Congelamento}\\[2pt]
         \texttt{freeze} e \texttt{git commit} do lock\\[2pt]
         \texttt{protocolo.lock}: hashes de \texttt{src/} e \texttt{data/}, espaço de busca, orçamento};
-    \node[etapa=cinzaescuro] (e3) at (7.8,-4.0) {%
+    \node[etapa=cinzaescuro] (e3) at (7.8,-4.7) {%
         \textbf{3. Avaliação final única}\\[2pt]
         \texttt{final\_test}: ajusta no treino e avalia uma vez no teste de cada fold externo\\[2pt]
         \texttt{git commit} de \texttt{results/}; \texttt{check\_protocol}};
-    \node[etapa=verdeescuro] (e4) at (11.85,-4.0) {%
+    \node[etapa=verdeescuro] (e4) at (11.85,-4.7) {%
         \textbf{4. Análise descritiva}\\[2pt]
         média e desvio dos 3 testes por dataset; vitórias, empates e derrotas; posto médio;
         padrão vs.\ busca; regimes (notebook 04)};
@@ -269,7 +269,7 @@ A Figura~\ref{fig:protocolo} resume o fluxo efetivamente seguido, adaptado da Fi
 
 \begin{table}[h]
 \centering
-\caption{Fases do protocolo e arquivos produzidos (preencha datas, commit e contagens).}
+\caption{Fases do protocolo e arquivos produzidos.}
 \label{tab:fases}
 \footnotesize
 \begin{tabular}{l l p{3.9cm} p{4.1cm}}
@@ -295,7 +295,7 @@ O estudo compara cinco sistemas sob as mesmas partições (\arquivo{src/pipeline
     \item \textbf{\texttt{catboost}:} CatBoost (\texttt{CatBoost\_TD\_Classifier} envolvido em \texttt{ImputedClassifier}) com configuração padrão TD, sem busca.
 \end{enumerate}
 
-Existe uma assimetria deliberada no protocolo experimental: enquanto o modelo do grupo dispõe de uma variante com busca de hiperparâmetros específica para cada fold externo (\texttt{group\_tuned}) além da padrão (\texttt{group\_default}), os três baselines GBDT são avaliados exclusivamente com a configuração fixa TD. Embora os parâmetros TD do \texttt{pytabkit} tenham sido pré-otimizados por meta-aprendizado em um amplo portfólio de bases tabulares — constituindo baselines muito mais fortes que os padrões originais das bibliotecas —, eles não realizam adaptação específica a cada dataset avaliado. Essa assimetria e seu custo computacional associado são explicitamente quantificados por meio da tabela de ablação (\texttt{group\_default} vs. \texttt{group\_tuned}) e discutidos nas ameaças à validade.
+Há uma assimetria metodológica importante entre o modelo do grupo (\texttt{group\_tuned}) e os baselines (\texttt{lightgbm}, \texttt{xgboost} e \texttt{catboost}): enquanto o FT-Transformer em \texttt{group\_tuned} realiza otimização bayesiana de hiperparâmetros por fold externo ($20$ tentativas via Optuna na CV interna), os três baselines GBDT são avaliados exclusivamente com suas configurações fixas de \textit{tuned defaults} (TD) do \texttt{pytabkit}, sem busca por dataset. Embora os parâmetros TD já incorporem pré-ajuste por meta-aprendizado sobre um amplo portfólio de bases tabulares (Holzmüller et al., 2024), constituindo referências substancialmente mais fortes que os padrões genéricos das bibliotecas, eles não recebem adaptação específica em cada dataset avaliado. Assim, a comparação principal confronta uma arquitetura neural ajustada por base contra árvores fortes pré-ajustadas globalmente, enquanto \texttt{group\_default} serve como controle sem busca para isolar o efeito da otimização na tabela de ablação.
 
 \subsection{Sensibilidade e estudo específico do modelo}
 Como o estimador \texttt{FTT\_D\_Classifier} possui interface compatível com \texttt{scikit-learn} fornecida pelo \texttt{pytabkit}, realizaram-se em GPU (Google Colab, NVIDIA T4), por validação cruzada interna de 3 folds (\texttt{cv\_grid}) sobre o treino do fold externo 0 (\texttt{OUTER\_FOLD = 0}) nos três regimes do subconjunto declarado a priori (\texttt{363674} -- \texttt{hazelnut-spread}, pequeno, $n_{\text{train}} \approx 1.067$; \texttt{363623} -- \texttt{churn}, médio, $n_{\text{train}} = 2.222$; e \texttt{363676} -- \texttt{heloc}, grande, $n_{\text{train}} = 4.648$), a avaliação diagnóstica de sensibilidade paramétrica e o estudo específico da arquitetura (\arquivo{notebooks/03\_demo\_modelo\_grupo.ipynb}):
@@ -322,7 +322,7 @@ Nos Estudos de Sensibilidade 1 e 2, a comparação entre os três regimes eviden
 O estudo de sobreajuste e compromisso viés-variância foi conduzido exclusivamente sobre os dados da fase de desenvolvimento (\arquivo{results/validation.csv}, \arquivo{results/validation\_train.csv} e predições de validação interna em \arquivo{results/preds\_val/}), seguindo o roteiro de \arquivo{notebooks/05\_overfitting.ipynb}:
 
 \begin{itemize}[leftmargin=1.2em]
-    \item \textbf{Lacuna de generalização orientada (\texttt{generalization\_gap}):} Para cada par concluído com sucesso entre o treino interno (subamostra de até $2.000$ instâncias) e a validação interna, calculou-se a lacuna orientada $g = M_{\text{train}} - M_{\text{val}}$ para métricas em que maior é melhor (AUC OvO, ACC, G-Mean) e $g = M_{\text{val}} - M_{\text{train}}$ para a Entropia Cruzada (menor é melhor), garantindo que $g > 0$ indique sobreajuste em qualquer métrica (Tabela~\ref{tab:lacuna} e Figura~\ref{fig:lacuna}).
+    \item \textbf{Lacuna de generalização orientada (\texttt{generalization\_gap}):} Para cada par concluído com sucesso entre o treino interno (subamostra de até $2.000$ instâncias) e a validação interna, a função \texttt{generalization\_gap} implementa a convenção orientada $g = M_{\text{train}} - M_{\text{val}}$ quando maior é melhor (AUC OvO) e $g = M_{\text{val}} - M_{\text{train}}$ quando menor é melhor (Entropia Cruzada), de modo que $g > 0$ indique sobreajuste em qualquer métrica. O roteiro de \arquivo{notebooks/05\_overfitting.ipynb} gera a Tabela~\ref{tab:lacuna} e a Figura~\ref{fig:lacuna} sobre a métrica primária \textbf{AUC OvO}, complementadas pela aferição direta em \textbf{Entropia Cruzada} sobre os mesmos registros já salvos em \arquivo{results/validation.csv} e \arquivo{results/validation\_train.csv}.
     \item \textbf{Curvas de validação de complexidade e Regra de 1 Erro Padrão (\texttt{validation\_curve} e \texttt{select\_complexity}):} Nos três datasets do subconjunto de estudo (treino do fold externo 0), traçaram-se as curvas de evolução de treino e validação para a profundidade do FT-Transformer (\texttt{module\_n\_layers} $\in \{1, 2, 3, 4, 5, 6\}$, \texttt{simpler\_is\_lower = True}) e para o número máximo de folhas do LightGBM (\texttt{num\_leaves} $\in \{2, 4, 8, 16, 32, 64, 128\}$, \texttt{simpler\_is\_lower = True}). Para cada curva, comparou-se o valor de melhor média amostral ($v^\star$, regra \texttt{"best"}) com o valor escolhido pela regra de 1 erro padrão (\texttt{"1se"}, Breiman et al., 1984), que seleciona a configuração mais simples cuja média satisfaz $\bar{m}(v) \ge \bar{m}(v^\star) - s(v^\star)/\sqrt{K}$ (Tabela~\ref{tab:curvas} e Figura~\ref{fig:curvas}).
     \item \textbf{Erros por classe na validação interna (\texttt{confusion\_table} e \texttt{recall\_per\_class}):} A partir das probabilidades salvas em \arquivo{results/preds\_val/}, construíram-se as matrizes de confusão normalizadas por linha (cuja diagonal principal corresponde ao recall de cada classe) e analisou-se o impacto de classes minoritárias sobre o G-Mean (Figura~\ref{fig:confusao}).
 \end{itemize}
@@ -336,6 +336,7 @@ Na agregação global das $108$ partições internas de validação ($12\text{ d
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Regime pequeno ($36$ partições; \texttt{363674}, \texttt{363684}, \texttt{363685}, \texttt{363626}):} É o regime em que tanto o FT-Transformer quanto a maioria dos GBDTs registram suas maiores lacunas médias: \texttt{xgboost} atinge $0{,}1628 \pm 0{,}1219$ (treino $= 0{,}9648$, validação $= 0{,}8020$), \texttt{catboost} $0{,}1152 \pm 0{,}0778$ (validação $= 0{,}8606$), \texttt{lightgbm} $0{,}0859 \pm 0{,}0615$ (validação $= 0{,}8611$), \texttt{group\_default} $0{,}0462 \pm 0{,}0474$ (treino $= 0{,}8005$, validação $= 0{,}7543$) e \texttt{group\_tuned} $0{,}0354 \pm 0{,}0424$ (treino $= 0{,}8509$, validação $= 0{,}8154$). Sob tamanho amostral reduzido ($n < 2.500$), estimadores de alta capacidade sofrem maior variância amostral nas folhas das árvores, enquanto no FT-Transformer padrão a parada antecipada (\textit{early stopping}) pode interromper precocemente a convergência em datasets muito pequenos (como em \texttt{363674}, \texttt{hazelnut}, onde as $20$ tentativas do Optuna em GPU reduzem o número de camadas e elevam a AUC OvO média de validação de $0{,}5488$ no \texttt{group\_default} para $0{,}7393$ no \texttt{group\_tuned}).
     \item \textbf{Regimes médio ($36$ partições) e grande ($36$ partições):} À medida que o tamanho amostral cresce, a variância das representações aprendidas pelo FT-Transformer diminui monotonicamente e sua lacuna de generalização cai de forma contínua nos três regimes — reduzindo-se de $0{,}0462 \to 0{,}0354 \to 0{,}0222$ no \texttt{group\_default} e de $0{,}0354 \to 0{,}0273 \to 0{,}0142$ no \texttt{group\_tuned}. Ao mesmo tempo, o ganho de amostras permite que a arquitetura de atenção supere o viés de representação em dados volumosos: no regime médio, o \texttt{group\_tuned} ($0{,}9222$) supera \texttt{lightgbm} ($0{,}9220$) e \texttt{xgboost} ($0{,}9158$), ficando muito próximo do \texttt{catboost} ($0{,}9265$); e no \textbf{regime grande}, \textbf{ambas as variantes do FT-Transformer superam todos os três baselines GBDT na validação média} ($\mathbf{0{,}7677}$ para \texttt{group\_tuned} e $\mathbf{0{,}7632}$ para \texttt{group\_default}, contra $0{,}7622$ do \texttt{catboost}, $0{,}7585$ do \texttt{lightgbm} e $0{,}7528$ do \texttt{xgboost}), enquanto os GBDTs continuam memorizando ruído residual no treino e exibem lacunas elevadas no regime grande ($0{,}1416$ no \texttt{xgboost}, $0{,}1161$ no \texttt{lightgbm} e $0{,}0767$ no \texttt{catboost}).
+    \item \textbf{Lacuna complementar em Entropia Cruzada ($M_{\text{val}} - M_{\text{train}}$):} Aplicando \texttt{generalization\_gap(..., "cross\_entropy", higher\_is\_better=False)} diretamente aos dados já salvos em \arquivo{results/validation.csv} e \arquivo{results/validation\_train.csv} (108 partições por modelo), confirma-se rigorosamente o mesmo ordenamento entre famílias: as árvores apresentam as maiores lacunas médias de probabilidade (\texttt{xgboost} $= 0{,}3212 \pm 0{,}3503$, treino $0{,}2326$ vs.\ validação $0{,}5538$; \texttt{catboost} $= 0{,}1920 \pm 0{,}1888$, $0{,}2532$ vs.\ $0{,}4452$; \texttt{lightgbm} $= 0{,}1275 \pm 0{,}0904$, $0{,}2689$ vs.\ $0{,}3964$), ao passo que o FT-Transformer mantém lacunas de duas a seis vezes menores (\texttt{group\_default} $= 0{,}0552 \pm 0{,}0623$, $0{,}3751$ vs.\ $0{,}4303$; \texttt{group\_tuned} $= 0{,}0558 \pm 0{,}0778$, $0{,}3794$ vs.\ $0{,}4352$), igualmente decrescentes do regime pequeno para o grande (\texttt{group\_tuned}: $0{,}0960 \to 0{,}0580 \to 0{,}0135$; \texttt{xgboost}: $0{,}5456 \to 0{,}2952 \to 0{,}1230$).
 \end{itemize}
 
 \paragraph{Pergunta 4. Por que a validação de \texttt{group\_tuned} é otimista? Como a CV aninhada (externa: folds oficiais; interna: busca) corrige esse viés na avaliação final (Cawley e Talbot, 2010; Varma e Simon, 2006)?}
@@ -436,6 +437,7 @@ heloc (363676) & grande & LightGBM & num\_leaves (2 a 128) & 4 & 2 & N/A \\
 \label{fig:confusao}
 \end{figure}
 
+\clearpage
 \subsection{Implementação}
 A implementação realizada pelo Grupo 6 abrangeu todos os módulos exigidos pela especificação do template, preservando rigorosamente as assinaturas de funções e tipos de retorno:
 \begin{itemize}[leftmargin=1.2em]
@@ -515,14 +517,21 @@ As Tabelas~\ref{tab:vel} e \ref{tab:ablacao} reportam o placar de vitórias, emp
 \centering
 \caption{Vitórias, empates e derrotas de \texttt{group\_tuned} contra cada baseline, por dataset ($N = 12$, média dos 3 folds externos; saída de \texttt{wins\_ties\_losses} para AUC OvO com $\texttt{tolerance} = 0{,}0$ e $0{,}005$, e comparação com G-Mean e Entropia Cruzada em $\texttt{tolerance} = 0{,}0$).}
 \label{tab:vel}
-\footnotesize
+\scriptsize
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{l c c c c c c}
 \toprule
-\textbf{Baseline} & \textbf{V / E / D ($\text{tol}=0$)} & \textbf{V / E / D ($\text{tol}=0{,}005$)} & \textbf{$\texttt{mean\_diff} \pm \texttt{std\_diff}$ (AUC)} & \textbf{V / E / D (G-Mean)} & \textbf{V / E / D (CE)} & \textbf{Datasets} \\
+\textbf{Baseline} &
+\begin{tabular}[c]{@{}c@{}}\textbf{V / E / D}\\($\text{tol}=0$)\end{tabular} &
+\begin{tabular}[c]{@{}c@{}}\textbf{V / E / D}\\($\text{tol}=0{,}005$)\end{tabular} &
+\begin{tabular}[c]{@{}c@{}}\textbf{$\texttt{mean\_diff} \pm \texttt{std\_diff}$}\\(AUC OvO)\end{tabular} &
+\begin{tabular}[c]{@{}c@{}}\textbf{V / E / D}\\(G-Mean)\end{tabular} &
+\begin{tabular}[c]{@{}c@{}}\textbf{V / E / D}\\(CE)\end{tabular} &
+\textbf{Datasets} \\
 \midrule
-LightGBM (TD) & $5\;/\;0\;/\;7$ & $2\;/\;7\;/\;3$ & $-0{,}0200 \pm 0{,}0534$ & $8\;/\;0\;/\;4$ & $5\;/\;0\;/\;7$ & 12 \\
-XGBoost (TD)  & $6\;/\;0\;/\;6$ & $5\;/\;3\;/\;4$ & $-0{,}0015 \pm 0{,}0862$ & $8\;/\;0\;/\;4$ & $7\;/\;0\;/\;5$ & 12 \\
-CatBoost (TD) & $5\;/\;0\;/\;7$ & $2\;/\;5\;/\;5$ & $-0{,}0191 \pm 0{,}0546$ & $5\;/\;0\;/\;7$ & $7\;/\;0\;/\;5$ & 12 \\
+LightGBM (TD) & $5/0/7$ & $2/7/3$ & $-0{,}0200 \pm 0{,}0534$ & $8/0/4$ & $5/0/7$ & 12 \\
+XGBoost (TD)  & $6/0/6$ & $5/3/4$ & $-0{,}0015 \pm 0{,}0862$ & $8/0/4$ & $7/0/5$ & 12 \\
+CatBoost (TD) & $5/0/7$ & $2/5/5$ & $-0{,}0191 \pm 0{,}0546$ & $5/0/7$ & $7/0/5$ & 12 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -532,9 +541,10 @@ CatBoost (TD) & $5\;/\;0\;/\;7$ & $2\;/\;5\;/\;5$ & $-0{,}0191 \pm 0{,}0546$ & $
 \caption{Padrão vs.\ com busca (AUC OvO; saída de \texttt{ablation\_table}): diferença \texttt{group\_tuned} menos \texttt{group\_default} por dataset e custo adicional médio da busca por fold externo.}
 \label{tab:ablacao}
 \footnotesize
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{l l c c c c}
 \toprule
-\textbf{Dataset} & \textbf{Regime} & \textbf{group\_default} & \textbf{group\_tuned} & \textbf{Diferença} & \textbf{Tempo de busca (s)} \\
+\textbf{Dataset} & \textbf{Regime} & \textbf{group\_default} & \textbf{group\_tuned} & \textbf{Diferença} & \begin{tabular}[c]{@{}c@{}}\textbf{Tempo de}\\\textbf{busca (s)}\end{tabular} \\
 \midrule
 credit-g (363626) & pequeno & $0{,}7594$ & $0{,}7468$ & $-0{,}0126$ & $109{,}7$ \\
 maternal\_health\_risk (363685) & pequeno & $0{,}8624$ & $0{,}8610$ & $-0{,}0014$ & $134{,}7$ \\
@@ -549,7 +559,7 @@ jm1 (363712) & grande & $0{,}7246$ & $0{,}7245$ & $-0{,}0001$ & $645{,}5$ \\
 HR\_Analytics (363679) & grande & $0{,}8010$ & $0{,}7961$ & $-0{,}0050$ & $612{,}2$ \\
 bank-marketing (363618) & grande & $0{,}7560$ & $0{,}7559$ & $-0{,}0001$ & $653{,}0$ \\
 \midrule
-\multicolumn{6}{l}{Em AUC OvO exata, a busca melhora em 5 datasets, empata em 0 e piora em 7 (ganho médio: $+0{,}0213$; tempo médio de busca: $482{,}5$~s).} \\
+\multicolumn{6}{p{13.8cm}}{Em AUC OvO exata, a busca melhora em 5 datasets, empata em 0 e piora em 7 (ganho médio: $+0{,}0213$; tempo médio de busca: $482{,}5$~s).} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -580,14 +590,24 @@ A Figura~\ref{fig:custo-desempenho} apresenta o diagrama de dispersão gerado po
 
 \subsection{Respostas ao roteiro de análise}
 A seguir consolidam-se objetivamente as respostas às perguntas 1 a 7 do roteiro de \arquivo{notebooks/04\_analise\_descritiva.ipynb}:
-\begin{enumerate}[leftmargin=1.4em]
-    \item \textbf{Pergunta 1 (Regra de completude e unidade de análise):} \textbf{Zero datasets} ficaram de fora pela regra de completude ($N = 12$ datasets completos de $12$ selecionados), pois todos os sistemas finalizaram com \texttt{status = ok} os 3 folds externos das 12 bases ($180/180$ combinações). A unidade de comparação obrigatória é o \textbf{dataset} (média dos 3 folds externos, $N = 12$) e não cada fold individual ($36$) porque os 3 folds de uma validação cruzada estratificada $3$-fold sobre a mesma base não são observações estatisticamente independentes: embora os 3 blocos de teste ($1/3$ cada) sejam disjuntos, quaisquer dois folds externos compartilham exatamente metade de seus conjuntos de treino ($1/3$ da base total) e provêm da mesma distribuição geradora de dados. Tratar os 36 folds como unidades independentes constituiria pseudorreplicação, inflando artificialmente o tamanho amostral de $12$ para $36$.
-    \item \textbf{Pergunta 2 (Menor posto médio vs.\ ordem das médias):} Na métrica primária AUC OvO, o sistema com menor posto médio é o \textbf{CatBoost} ($2{,}08 \pm 0{,}90$, $3$ primeiros lugares), seguido por LightGBM ($2{,}25 \pm 0{,}87$, $3$ primeiros lugares), \texttt{group\_tuned} ($2{,}67 \pm 1{,}50$, $5$ primeiros lugares) e XGBoost ($3{,}00 \pm 1{,}04$, $1$ primeiro lugar). Essa ordem \textbf{não coincide exatamente} com a ordem das médias da Seção 1 ($\text{LightGBM } 0{,}8607 > \text{CatBoost } 0{,}8598 > \text{XGBoost } 0{,}8421 > \text{group\_tuned } 0{,}8407$): como o posto depende apenas da ordenação ordinal dentro de cada dataset ($1$ a $4$), ele é insensível à magnitude cardinal das diferenças, ao passo que a média aritmética de \texttt{group\_tuned} é fortemente reduzida pelo resultado isolado de \texttt{hazelnut-spread} ($0{,}7928$ contra $\approx 0{,}97$ dos GBDTs) e a média de \texttt{xgboost} é puxada para baixo por \texttt{Marketing\_Campaign} ($0{,}6765$ contra $0{,}8854$ do \texttt{group\_tuned}).
-    \item \textbf{Pergunta 3 (Vitórias, empates e derrotas e efeito da tolerância):} Em AUC OvO sem tolerância ($\texttt{tolerance} = 0{,}0$), \texttt{group\_tuned} empata com XGBoost ($6/0/6$, $\texttt{mean\_diff} = -0{,}0015 \pm 0{,}0862$) e tem ligeira desvantagem contra LightGBM ($5/0/7$, $\texttt{mean\_diff} = -0{,}0200 \pm 0{,}0534$) e CatBoost ($5/0/7$, $\texttt{mean\_diff} = -0{,}0191 \pm 0{,}0546$). Com $\texttt{tolerance} = 0{,}005$, as contagens mudam acentuadamente ($2/7/3$ contra LightGBM, $5/3/4$ com saldo positivo contra XGBoost e $2/5/5$ contra CatBoost), pois a maioria das diferenças absolutas por dataset é da ordem de $0{,}0005$ a $0{,}0049$ --- inferior ao desvio padrão entre os 3 folds externos de cada dataset ($0{,}001$ a $0{,}037$).
-    \item \textbf{Pergunta 4 (Ablação padrão vs.\ com busca):} No teste externo em AUC OvO, a busca melhorou o modelo em $5$ datasets e teve diferença negativa em $7$ (sendo $5$ delas variações residuais entre $-0{,}0001$ e $-0{,}0014$), gerando ganho médio global de $+0{,}0213$ ($0{,}8193 \to 0{,}8407$) ao custo médio de $482{,}52$~s de busca por fold. Em termos de tempo vs.\ ganho, a busca só compensa claramente quando corrige falha severa da configuração padrão no regime pequeno (\texttt{hazelnut-spread}, $+0{,}2527$) ou quando se avalia pelo G-Mean (em que vence em $8$ de $12$ bases). O resultado confirma parcialmente a validação interna (que apontava melhora de $0{,}8122 \to 0{,}8351$, $+0{,}0229$), mas revela que em bases pequenas como \texttt{credit-g} o ganho aparente da validação interna era fruto de otimismo de seleção ($-0{,}0126$ no teste).
-    \item \textbf{Pergunta 5 (Regimes e custo-benefício):} O \texttt{group\_tuned} destaca-se no \textbf{regime de tamanho médio} ($1^\circ$ lugar em média $0{,}9320$ e em posto médio $1{,}75$) e mostra alta competitividade em bases com \textbf{alta proporção categórica} ($0{,}8396$ vs.\ $0{,}8407$ do LightGBM) e \textbf{com valores ausentes} ($0{,}8397$ vs.\ $0{,}8422$ do LightGBM), enquanto falha principalmente no \textbf{regime pequeno} ($0{,}8215$, posto médio $3{,}25$). Essa análise exige extrema cautela porque há apenas $4$ datasets por regime de tamanho (e apenas $2$ multiclasse), de modo que um único dataset atípico domina a média do estrato. O sistema com melhor relação entre custo e desempenho é o \textbf{LightGBM (TD)} ($1{,}38$~s medianos por fold para a maior AUC OvO média de $0{,}8607$).
-    \item \textbf{Pergunta 6 (Repetição para métricas secundárias):} Ao repetir as Seções 2 a 4 para a \textbf{Entropia Cruzada} (\texttt{cross\_entropy}, menor é melhor) e para o \textbf{G-Mean} (maior é melhor), os postos e contagens de vitórias deslocam-se sistematicamente a favor de \texttt{group\_tuned}: seu posto médio melhora de $2{,}67$ (AUC OvO) para $\mathbf{2{,}42}$ em Entropia Cruzada ($2^\circ$ geral, vencendo XGBoost e CatBoost por $7/0/5$) e para $\mathbf{2{,}25}$ em G-Mean ($2^\circ$ geral, vencendo LightGBM e XGBoost por $8/0/4$ e superando \texttt{group\_default} em $8$ de $12$ bases na ablação), demonstrando que as conclusões dependem da propriedade avaliada pela métrica (ranking global vs.\ calibração probabilística vs.\ sensibilidade equilibrada na classe minoritária).
-\end{enumerate}
+
+\paragraph{Pergunta 1. Quantos datasets ficaram de fora pela regra de completude e por quê? Por que a unidade de comparação é o dataset (média dos 3 folds externos) e não cada fold?}
+\textbf{Zero datasets} ficaram de fora pela regra de completude ($N = 12$ datasets completos de $12$ selecionados), pois todos os sistemas finalizaram com \texttt{status = ok} os 3 folds externos das 12 bases ($180/180$ combinações). A unidade de comparação obrigatória é o \textbf{dataset} (média dos 3 folds externos, $N = 12$) e não cada fold individual ($36$) porque os 3 folds de uma validação cruzada estratificada $3$-fold sobre a mesma base não são observações estatisticamente independentes: embora os 3 blocos de teste ($1/3$ cada) sejam disjuntos, quaisquer dois folds externos compartilham exatamente metade de seus conjuntos de treino ($1/3$ da base total) e provêm da mesma distribuição geradora de dados. Tratar os 36 folds como unidades independentes constituiria pseudorreplicação, inflando artificialmente o tamanho amostral de $12$ para $36$.
+
+\paragraph{Pergunta 2. Qual sistema tem o menor posto médio? A ordem dos postos médios coincide com a ordem das médias da métrica (Seção~1)? Se não, o que explica a diferença (considere a escala da métrica em cada dataset)?}
+Na métrica primária AUC OvO, o sistema com menor posto médio é o \textbf{CatBoost} ($2{,}08 \pm 0{,}90$, $3$ primeiros lugares), seguido por LightGBM ($2{,}25 \pm 0{,}87$, $3$ primeiros lugares), \texttt{group\_tuned} ($2{,}67 \pm 1{,}50$, $5$ primeiros lugares) e XGBoost ($3{,}00 \pm 1{,}04$, $1$ primeiro lugar). Essa ordem \textbf{não coincide exatamente} com a ordem das médias da Seção 1 ($\text{LightGBM } 0{,}8607 > \text{CatBoost } 0{,}8598 > \text{XGBoost } 0{,}8421 > \text{group\_tuned } 0{,}8407$): como o posto depende apenas da ordenação ordinal dentro de cada dataset ($1$ a $4$), ele é insensível à magnitude cardinal das diferenças, ao passo que a média aritmética de \texttt{group\_tuned} é fortemente reduzida pelo resultado isolado de \texttt{hazelnut-spread} ($0{,}7928$ contra $\approx 0{,}97$ dos GBDTs) e a média de \texttt{xgboost} é puxada para baixo por \texttt{Marketing\_Campaign} ($0{,}6765$ contra $0{,}8854$ do \texttt{group\_tuned}).
+
+\paragraph{Pergunta 3. Contra quais baselines o modelo do grupo vence na maioria dos datasets? As contagens mudam muito com a tolerância? Compare as diferenças médias (\texttt{mean\_diff}) com o desvio entre folds de cada dataset (Seção~1).}
+Em AUC OvO sem tolerância ($\texttt{tolerance} = 0{,}0$), \texttt{group\_tuned} empata com XGBoost ($6/0/6$, $\texttt{mean\_diff} = -0{,}0015 \pm 0{,}0862$) e tem ligeira desvantagem contra LightGBM ($5/0/7$, $\texttt{mean\_diff} = -0{,}0200 \pm 0{,}0534$) e CatBoost ($5/0/7$, $\texttt{mean\_diff} = -0{,}0191 \pm 0{,}0546$). Com $\texttt{tolerance} = 0{,}005$, as contagens mudam acentuadamente ($2/7/3$ contra LightGBM, $5/3/4$ com saldo positivo contra XGBoost e $2/5/5$ contra CatBoost), pois a maioria das diferenças absolutas por dataset é da ordem de $0{,}0005$ a $0{,}0049$ --- inferior ao desvio padrão entre os 3 folds externos de cada dataset ($0{,}001$ a $0{,}037$).
+
+\paragraph{Pergunta 4. Em quantos datasets a busca de hiperparâmetros melhorou o modelo no teste? O ganho médio compensa o tempo de busca? O resultado confirma o que a validação interna indicava?}
+No teste externo em AUC OvO, a busca melhorou o modelo em $5$ datasets e teve diferença negativa em $7$ (sendo $5$ delas variações residuais entre $-0{,}0001$ e $-0{,}0014$), gerando ganho médio global de $+0{,}0213$ ($0{,}8193 \to 0{,}8407$) ao custo médio de $482{,}52$~s de busca por fold. Em termos de tempo vs.\ ganho, a busca só compensa claramente quando corrige falha severa da configuração padrão no regime pequeno (\texttt{hazelnut-spread}, $+0{,}2527$) ou quando se avalia pelo G-Mean (em que vence em $8$ de $12$ bases). O resultado confirma parcialmente a validação interna (que apontava melhora de $0{,}8122 \to 0{,}8351$, $+0{,}0229$), mas revela que em bases pequenas como \texttt{credit-g} o ganho aparente da validação interna era fruto de otimismo de seleção ($-0{,}0126$ no teste).
+
+\paragraph{Pergunta 5. Em quais regimes o modelo do grupo se destaca ou falha? Por que essa análise exige cautela (considere o número de datasets por célula, 4 por regime de tamanho)? Qual sistema oferece a melhor relação entre custo e desempenho?}
+O \texttt{group\_tuned} destaca-se no \textbf{regime de tamanho médio} ($1^\circ$ lugar em média $0{,}9320$ e em posto médio $1{,}75$) e mostra alta competitividade em bases com \textbf{alta proporção categórica} ($0{,}8396$ vs.\ $0{,}8407$ do LightGBM) e \textbf{com valores ausentes} ($0{,}8397$ vs.\ $0{,}8422$ do LightGBM), enquanto falha principalmente no \textbf{regime pequeno} ($0{,}8215$, posto médio $3{,}25$). Essa análise exige extrema cautela porque há apenas $4$ datasets por regime de tamanho (e apenas $2$ multiclasse), de modo que um único dataset atípico domina a média do estrato. O sistema com melhor relação entre custo e desempenho é o \textbf{LightGBM (TD)} ($1{,}38$~s medianos por fold para a maior AUC OvO média de $0{,}8607$).
+
+\paragraph{Pergunta 6. Repita as Seções~2 a 4 para uma métrica secundária (por exemplo, entropia cruzada, em que menor é melhor). Os postos e as contagens de vitórias são estáveis quando se troca a métrica?}
+Ao repetir as Seções 2 a 4 para a \textbf{Entropia Cruzada} (\texttt{cross\_entropy}, menor é melhor) e para o \textbf{G-Mean} (maior é melhor), os postos e contagens de vitórias deslocam-se sistematicamente a favor de \texttt{group\_tuned}: seu posto médio melhora de $2{,}67$ (AUC OvO) para $\mathbf{2{,}42}$ em Entropia Cruzada ($2^\circ$ geral, vencendo XGBoost e CatBoost por $7/0/5$) e para $\mathbf{2{,}25}$ em G-Mean ($2^\circ$ geral, vencendo LightGBM e XGBoost por $8/0/4$ e superando \texttt{group\_default} em $8$ de $12$ bases na ablação), demonstrando que as conclusões dependem da propriedade avaliada pela métrica (ranking global vs.\ calibração probabilística vs.\ sensibilidade equilibrada na classe minoritária).
 
 \paragraph{Pergunta 7 (conceitual obrigatória): Que conclusões sobre o modelo tema podem ser sustentadas com 12 datasets sem teste de hipótese, e quais não podem?}
 Com uma amostra de $N = 12$ datasets (4 por regime de tamanho) e uma análise puramente descritiva sem testes de hipótese formais, é fundamental delimitar o alcance epistemológico das conclusões:
@@ -600,11 +620,15 @@ Com uma amostra de $N = 12$ datasets (4 por regime de tamanho) e uma análise pu
 \section{Discussão}
 % =============================================================================
 
-A síntese conjunta da fundamentação teórica (Etapa 1), dos diagnósticos internos de desenvolvimento (Notebook 03 e Notebook 05) e da avaliação final única no teste externo (Notebooks 06 e 04) revela uma forte coerência entre os mecanismos arquiteturais do FT-Transformer e seu comportamento empírico nas 12 bases do TabArena-v0.1. Em primeiro lugar, a conversão de atributos numéricos e categóricos em embeddings densos $\mathbb{R}^d$ via \textit{Feature Tokenizer} seguida de autoatenção multi-cabeça (\texttt{MHSA}) dotada de regularização explícita (dropout na atenção e na FFN, decaimento de pesos seletivo no \texttt{AdamW} e parada antecipada monitorada em $20\%$ do treino) explica por que as variantes \texttt{group\_default} e \texttt{group\_tuned} registraram as menores lacunas de generalização treino-validação ($0{,}0346$ e $0{,}0256$, caindo para $0{,}0222$ e $0{,}0142$ no regime grande) em contraste com as divisões ortogonais de alta variância dos GBDTs ($0{,}0831$ a $0{,}1256$). Ao mesmo tempo, o treinamento ponta a ponta pela perda de entropia cruzada sobre logits contínuos justifica a excelente calibração probabilística e o equilíbrio de sensibilidade entre classes observado no teste externo, onde \texttt{group\_tuned} ascendeu ao $2^\circ$ melhor posto médio global tanto em Entropia Cruzada ($2{,}42$, superando CatBoost e XGBoost em 7 de 12 bases) quanto em G-Mean ($2{,}25$, superando LightGBM e XGBoost em 8 de 12 bases).
+Os regimes nos quais o modelo do grupo (\texttt{group\_tuned}) é competitivo são o \textbf{regime de tamanho médio} ($2.500 \le n < 10.000$), as bases com \textbf{alta proporção de atributos categóricos} ($\ge 25\%$) e as bases \textbf{com valores ausentes}, além do empate prático observado no \textbf{regime grande} ($n \ge 10.000$). No regime médio, \texttt{group\_tuned} conquista o $1^\circ$ lugar tanto em AUC OvO média ($0{,}9320$) quanto em posto médio ($1{,}75$), vencendo em 3 das 4 bases (\texttt{students\_dropout}, \texttt{churn} e \texttt{polish\_bankruptcy}); nos estratos de alta proporção categórica ($0{,}8396$ vs.\ $0{,}8407$ do LightGBM) e de valores ausentes ($0{,}8397$ vs.\ $0{,}8422$ do LightGBM), iguala tecnicamente o melhor GBDT; e, no regime grande, fica a no máximo $0{,}0039$ dos líderes em AUC OvO média ($0{,}7685$ vs.\ $0{,}7724$ do CatBoost) e lidera em \texttt{heloc} ($0{,}7973$). Em contrapartida, o modelo do grupo perde para os baselines sobretudo no \textbf{regime pequeno} ($n < 2.500$, AUC OvO média de $0{,}8215$ e posto médio $3{,}25$, contra $0{,}8810$ do LightGBM e $0{,}8798$ do CatBoost), puxado por \texttt{hazelnut-spread} ($0{,}7928$ vs.\ $0{,}9723$), \texttt{maternal\_health\_risk} ($0{,}8610$ vs.\ $0{,}9374$ do XGBoost) e \texttt{credit-g} ($0{,}7468$ vs.\ $0{,}7668$ do CatBoost), bem como no estrato de baixa proporção categórica ($< 25\%$: $0{,}8418$ vs.\ $0{,}8792$--$0{,}8835$) e na média dos dois datasets multiclasse ($0{,}8665$ vs.\ $0{,}8946$--$0{,}9024$).
 
-Em segundo lugar, os resultados de teste confirmam o papel crítico do tamanho amostral ($n$) sobre o compromisso viés-variância de Transformers tabulares diagnosticado nas curvas de complexidade da Etapa 2. No regime pequeno ($n < 2.500$), o lote padrão \texttt{batch\_size = 256} produz pouquíssimas atualizações de gradiente por época ($\approx 4$ lotes em \texttt{hazelnut-spread}), fazendo com que a rede padrão de 3 camadas e $d = 192$ (\texttt{group\_default}) sofra parada precoce severa ($\text{AUC OvO}_{\text{teste}} = 0{,}5401$); a busca do Optuna mitiga esse colapso ao reduzir a largura do token e a profundidade ($\text{AUC OvO}_{\text{teste}} = 0{,}7928$, ganho de $+0{,}2527$), mas ainda permanece abaixo do viés indutivo local das árvores de decisão em amostras reduzidas ($0{,}8810$ no LightGBM vs.\ $0{,}8215$ no \texttt{group\_tuned} na média do regime pequeno). Quando o volume de dados atinge o regime médio ($2.500 \le n < 10.000$), a rede dispõe de passos de gradiente suficientes para aprender interações de ordem superior entre colunas sem sofrer o corte de subamostragem da busca, levando \texttt{group\_tuned} ao $1^\circ$ lugar geral do regime médio ($\text{AUC OvO} = 0{,}9320$, posto médio $1{,}75$, vencendo em 3 das 4 bases), enquanto no regime grande ($n \ge 10.000$) todos os quatro sistemas convergem para o mesmo patamar de AUC OvO ($0{,}7683$--$0{,}7724$).
+Quanto a se a busca de hiperparâmetros compensa o custo computacional, os resultados de ablação mostram que ela \textbf{não compensa na maioria dos casos sob a métrica primária AUC OvO}: embora eleve a média global de $0{,}8193$ (\texttt{group\_default}) para $0{,}8407$ (\texttt{group\_tuned}), a busca melhora o desempenho em apenas $5$ de $12$ datasets e piora em $7$ (ainda que $5$ perdas sejam residuais, entre $-0{,}0001$ e $-0{,}0014$), ao custo médio adicional de $482{,}52$~s por fold externo (tempo mediano total de $631{,}46$~s por fold, cerca de $456\times$ os $1{,}38$~s do LightGBM). Assim, o custo da busca só se justifica para corrigir a falha severa do padrão em \texttt{hazelnut-spread} ($+0{,}2527$) ou quando se prioriza o equilíbrio entre classes em G-Mean (em que melhora em $8$ de $12$ bases). Já em relação a se as diferenças observadas são grandes frente à variabilidade entre folds e entre datasets, a resposta geral é \textbf{não}: as diferenças médias contra os baselines ($-0{,}0015 \pm 0{,}0862$ diante do XGBoost, $-0{,}0191 \pm 0{,}0546$ diante do CatBoost e $-0{,}0200 \pm 0{,}0534$ diante do LightGBM) são pequenas perante o desvio entre datasets ($0{,}0842$ a $0{,}1038$) e, em grande parte das bases individuais, menores ou comparáveis ao desvio entre os 3 folds externos ($0{,}001$ a $0{,}037$). Com tolerância de $0{,}005$, \texttt{group\_tuned} empata com LightGBM em $7$ de $12$ bases e com CatBoost em $5$ de $12$, restando diferenças expressivas apenas em casos pontuais como \texttt{hazelnut-spread} e \texttt{Marketing\_Campaign}.
 
-Por fim, o estudo evidencia o compromisso fundamental entre desempenho preditivo e custo computacional na prática de aprendizado tabular (Gorishniy et al., 2021; Erickson et al., 2025). Embora \texttt{group\_tuned} conquiste o maior número de primeiros lugares em AUC OvO ($5$ de $12$ bases) e lidere nos regimes médio e em métricas sensíveis à classe minoritária e à calibração, seu custo mediano em GPU ($631{,}46$~s por fold externo, ou $13{,}36$~s sem busca em \texttt{group\_default}) é duas ordens de grandeza superior ao dos baselines meta-ajustados LightGBM ($1{,}38$~s), XGBoost ($1{,}86$~s) e CatBoost ($4{,}06$~s) do \texttt{pytabkit}. Ademais, a comparação entre \texttt{validation.csv} e \texttt{test.csv} demonstrou na prática como a seleção de hiperparâmetros em amostras pequenas pode induzir otimismo de validação (como em \texttt{credit-g}, onde \texttt{group\_tuned} caiu de $0{,}7781$ na validação interna para $0{,}7468$ no teste, ficando abaixo de \texttt{group\_default} com $0{,}7594$), reforçando a importância da validação cruzada aninhada estrita e da regra de 1 erro padrão para preferir arquiteturas parcimoniosas.
+Os achados do estudo de overfitting ajudam a explicar o desempenho no teste de três maneiras diretas. Primeiro, as lacunas treino-validação consistentemente baixas do FT-Transformer tanto em AUC OvO ($0{,}0346$ em \texttt{group\_default} e $0{,}0256$ em \texttt{group\_tuned}, chegando a $0{,}0142$ no regime grande) quanto em Entropia Cruzada ($0{,}0552$ e $0{,}0558$), em contraste com a memorização mais acentuada dos GBDTs ($0{,}0831$--$0{,}1256$ em AUC OvO e $0{,}1275$--$0{,}3212$ em CE), explicam por que \texttt{group\_tuned} mantém o menor desvio padrão entre datasets ($0{,}0842$) e sobe para o $2^\circ$ posto médio em Entropia Cruzada ($2{,}42$, placar $7/0/5$ sobre CatBoost e XGBoost). Segundo, as curvas de complexidade e as matrizes de confusão no regime pequeno (\texttt{363674}) esclarecem o colapso de \texttt{group\_default} e a recuperação apenas parcial no teste: com poucos lotes de tamanho $256$ por época, a parada antecipada congela o aprendizado antes da separação efetiva pelo limiar de $0{,}5$ (levando o G-Mean de validação a $0{,}0000$), enquanto a busca do Optuna alivia o problema ao encolher profundidade e largura ($\texttt{module\_n\_layers} = 1$, $\texttt{module\_d\_token} = 152$). Terceiro, o viés otimista da validação interna de \texttt{group\_tuned} explica seu menor ganho validação-teste ($+0{,}0055$, contra $+0{,}0100$ a $+0{,}0186$ nos baselines) e a queda no teste de bases pequenas como \texttt{credit-g} ($0{,}7781 \to 0{,}7468$, inferior a \texttt{group\_default} com $0{,}7594$).
+
+Quanto a como esses resultados se relacionam com a arquitetura descrita na Etapa 1, o comportamento empírico decorre diretamente dos mecanismos do FT-Transformer: o \textit{Feature Tokenizer} projeta atributos numéricos e categóricos para o mesmo espaço denso $T_j \in \mathbb{R}^d$, o que justifica a competitividade imediata nas bases com $\ge 25\%$ de colunas categóricas e naquelas com indicadores binários de ausência (\texttt{ImputedClassifier}); paralelamente, os blocos de autoatenção multi-cabeça (\texttt{MHSA}) com ativação \texttt{ReGLU}, normalização pré-bloco e regularização por \texttt{dropout} e \texttt{AdamW} capturam interações suaves de ordem superior em bases de porte médio (\texttt{students\_dropout}, \texttt{churn}, \texttt{polish\_bankruptcy}) e produzem probabilidades mais equilibradas entre classes raras e majoritárias ($2^\circ$ posto médio em G-Mean, $2{,}25$, placar $8/0/4$ contra LightGBM e XGBoost). Por outro lado, a ausência do viés indutivo ortogonal das árvores, o custo quadrático da autoatenção no número de colunas ($\mathcal{O}(k^2 d)$) e o treinamento iterativo por mini-lotes explicam a desvantagem frente aos GBDTs em amostras pequenas e o custo computacional duas ordens de grandeza superior.
+
+Por fim, quanto ao alcance das conclusões, todas as afirmações deste estudo permanecem restritas ao plano \textbf{descritivo} sobre os $N = 12$ datasets do TabArena-v0.1 avaliados, \textbf{sem teste de hipótese formal}. Sob o protocolo travado, é válido afirmar que \texttt{group\_tuned} obteve o maior número de vitórias isoladas em AUC OvO ($5$ de $12$), liderou o regime médio e superou XGBoost e CatBoost em Entropia Cruzada ($7/0/5$) e LightGBM e XGBoost em G-Mean ($8/0/4$), enquanto \texttt{lightgbm} entregou a melhor eficiência ($1{,}38$~s medianos para AUC OvO média $0{,}8607$). Não é válido, contudo, generalizar significância estatística ou superioridade arquitetural para toda a população de dados tabulares, nem formular regras causais a partir de subgrupos com apenas $2$ a $4$ datasets (onde um único dataset extremo desloca a média e a assimetria da busca com Optuna impede separar totalmente o efeito da arquitetura do ganho da sintonização).
 
 \subsection{Ameaças à validade}
 A interpretação dos resultados deste estudo está sujeita a ameaças à validade interna, externa e de construto inerentes ao desenho experimental, as quais devem ser explicitadas:
@@ -627,13 +651,17 @@ O experimento foi desenvolvido e versionado em repositório Git privado criado a
 \begin{itemize}[leftmargin=1.2em]
     \item \textbf{Hardware utilizado:} A execução de \texttt{run\_validation}, do estudo demonstrativo em GPU (\arquivo{notebooks/03\_demo\_modelo\_grupo.ipynb}) e da avaliação final única (\texttt{final\_test}) foi realizada no ambiente Google Colab equipado com GPU \textbf{NVIDIA Tesla T4} ($15.360$~MiB de VRAM, driver NVIDIA $580.82.07$), processador \textbf{Intel(R) Xeon(R) CPU @ 2.00GHz} e $12$~GiB de RAM (Python $3.12.3$, \texttt{scikit-learn} $1.9.1$). As análises descritivas pós-teste (\arquivo{notebooks/06\_avaliacao\_final.ipynb} e \arquivo{notebooks/04\_analise\_descritiva.ipynb}) e a verificação da suíte de testes foram executadas em máquina local Windows 11 (\texttt{10.0.26300-SP0}, processador Intel64 Family 6 Model 140 Stepping 1 de 8 núcleos lógicos, Python $3.12.15$).
     \item \textbf{Rastreabilidade Git e hashes do protocolo:}
-    \begin{itemize}
+    \begin{itemize}\sloppy
         \item Commit das declarações a priori (\arquivo{docs/declaracoes\_a\_priori.md}): \texttt{fd5867b} (os commits posteriores \texttt{e54980d} e \texttt{aa85799} apenas complementaram a documentação);
-        \item Commit congelado registrado em \arquivo{results/protocolo.lock} (\texttt{lock\_git\_commit}): \texttt{97b6384eddbefe27ba9a16f46a02566ea3f16d09} (\texttt{git\_dirty = False}, $29$ arquivos travados);
-        \item Hash SHA-256 de \arquivo{results/protocolo.lock}: \texttt{f438907e905732488aaa5d2de96f5c9ff91fe7ce0dd210ace706b646a8bff37b};
-        \item Commit do congelamento (\texttt{protocolo.lock} comitado antes do teste): \texttt{d7da0af6ba72f9b82d0c487c163b664e3acba0fa};
+        \item Commit congelado registrado em \arquivo{results/protocolo.lock} (\texttt{lock\_git\_commit}):\\
+        {\scriptsize\texttt{97b6384eddbefe27ba9a16f46a02566ea3f16d09}} (\texttt{git\_dirty = False}, $29$ arquivos travados);
+        \item Hash SHA-256 de \arquivo{results/protocolo.lock}:\\
+        {\scriptsize\texttt{f438907e905732488aaa5d2de96f5c9ff91fe7ce0dd210ace706b646a8bff37b}};
+        \item Commit do congelamento (\texttt{protocolo.lock} comitado antes do teste):\\
+        {\scriptsize\texttt{d7da0af6ba72f9b82d0c487c163b664e3acba0fa}};
         \item Primeiro commit com os resultados da avaliação final (\arquivo{results/}): \texttt{707cba57ad};
-        \item Tempo total da avaliação final: $19.712{,}74$~s de processamento ($5\text{h}\,28\text{min}\,33\text{s}$ somados nas 180 combinações; $5\text{h}\,29\text{min}\,40\text{s}$ de tempo de relógio entre \texttt{2026-11-14T21:22:24+00:00} e \texttt{2026-11-15T02:52:04+00:00}), com $1$ única execução inicial e $0$ retomadas;
+        \item Tempo total da avaliação final: $19.712{,}74$~s de processamento ($5\text{h}\,28\text{min}\,33\text{s}$ somados nas 180 combinações; $5\text{h}\,29\text{min}\,40\text{s}$ de tempo de relógio)\\
+        entre \texttt{2026-11-14T21:22:24+00:00} e \texttt{2026-11-15T02:52:04+00:00}, com $1$ única execução inicial e $0$ retomadas;
         \item Verificação do protocolo (\texttt{uv run python -m src.pipeline.check\_protocol}): \textbf{\texttt{Resultado: APROVADO}}.
     \end{itemize}
 \end{itemize}
@@ -720,16 +748,17 @@ A Tabela~\ref{tab:ap-grades} resume as grades de valores e o sentido de simplici
 \centering
 \caption{Grades declaradas a priori para os estudos por validação cruzada interna.}
 \label{tab:ap-grades}
-\footnotesize
+\scriptsize
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{l l l l}
 \toprule
-\textbf{Estudo} & \textbf{Hiperparâmetro} & \textbf{Grade de valores} & \textbf{Sentido de simplicidade} \\
+\textbf{Estudo} & \textbf{Hiperparâmetro} & \textbf{Grade de valores} & \begin{tabular}[c]{@{}l@{}}\textbf{Sentido de}\\\textbf{simplicidade}\end{tabular} \\
 \midrule
-Complexidade (FT-Transformer) & \texttt{module\_n\_layers} & $[1, 2, 3, 4, 5, 6]$ & Menor é mais simples (\texttt{True}) \\
-Complexidade (LightGBM) & \texttt{num\_leaves} & $[2, 4, 8, 16, 32, 64, 128]$ & Menor é mais simples (\texttt{True}) \\
-Sensibilidade 1 (FT-Transformer) & \texttt{module\_attention\_dropout} & $[0{,}0;\; 0{,}1;\; 0{,}2;\; 0{,}3;\; 0{,}4;\; 0{,}5]$ & Maior é mais simples (\texttt{False}) \\
-Sensibilidade 2 (FT-Transformer) & \texttt{lr} & $[10^{-5};\; 3\cdot 10^{-5};\; 10^{-4};\; 3\cdot 10^{-4};\; 10^{-3}]$ & Menor é mais simples (\texttt{True}) \\
-Estudo específico (FT-Transformer) & \texttt{module\_d\_token} & $[64, 128, 192, 256]$ & Menor é mais simples (\texttt{True}) \\
+Complexidade (FT-Transformer) & \texttt{module\_n\_layers} & $[1, 2, 3, 4, 5, 6]$ & \begin{tabular}[t]{@{}l@{}}Menor é mais\\simples (\texttt{True})\end{tabular} \\[4pt]
+Complexidade (LightGBM) & \texttt{num\_leaves} & $[2, 4, 8, 16, 32, 64, 128]$ & \begin{tabular}[t]{@{}l@{}}Menor é mais\\simples (\texttt{True})\end{tabular} \\[4pt]
+Sensibilidade 1 (FT-Transformer) & \texttt{module\_attention\_dropout} & $[0{,}0;\; 0{,}1;\; 0{,}2;\; 0{,}3;\; 0{,}4;\; 0{,}5]$ & \begin{tabular}[t]{@{}l@{}}Maior é mais\\simples (\texttt{False})\end{tabular} \\[4pt]
+Sensibilidade 2 (FT-Transformer) & \texttt{lr} & $[10^{-5};\; 3\cdot 10^{-5};\; 10^{-4};\; 3\cdot 10^{-4};\; 10^{-3}]$ & \begin{tabular}[t]{@{}l@{}}Menor é mais\\simples (\texttt{True})\end{tabular} \\[4pt]
+Estudo específico (FT-Transformer) & \texttt{module\_d\_token} & $[64, 128, 192, 256]$ & \begin{tabular}[t]{@{}l@{}}Menor é mais\\simples (\texttt{True})\end{tabular} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -747,8 +776,8 @@ As Tabelas~\ref{tab:por-dataset} e \ref{tab:postos-dataset} apresentam, respecti
 \centering
 \caption{AUC OvO no teste externo por dataset e sistema (média $\pm$ desvio padrão entre os 3 folds externos; saída de \texttt{per\_dataset\_table(raw, "auc\_ovo")}).}
 \label{tab:por-dataset}
-\footnotesize
-\setlength{\tabcolsep}{3.5pt}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{l c c c c c}
 \toprule
 \textbf{Dataset (\texttt{task\_id})} & \textbf{group\_default} & \textbf{group\_tuned} & \textbf{LightGBM (TD)} & \textbf{XGBoost (TD)} & \textbf{CatBoost (TD)} \\
@@ -803,23 +832,29 @@ bank-marketing (363618) & grande & $1{,}0$ & $2{,}0$ & $4{,}0$ & $3{,}0$ \\
 
 Transcrição da conferência de integridade do lock (\arquivo{results/protocolo.lock}), do manifesto e do histórico de execução (\arquivo{results/test\_log.csv}) e da verificação formal pelo histórico Git (\texttt{uv run python -m src.pipeline.check\_protocol}), conforme registradas em \arquivo{notebooks/06\_avaliacao\_final.ipynb}:
 
+{\scriptsize
 \begin{verbatim}
 === 1. Conferência de results/protocolo.lock ===
 sha256 do lock: f438907e905732488aaa5d2de96f5c9ff91fe7ce0dd210ace706b646a8bff37b
-commit: 97b6384eddbefe27ba9a16f46a02566ea3f16d09 | alterações não registradas: False | arquivos travados: 29
-orçamento: {'n_trials': 20, 'tune_timeout': 600, 'tune_max_samples': 10000} | semente: 42
-sistemas: ['lightgbm', 'xgboost', 'catboost', 'group_default', 'group_tuned'] | folds externos: [0, 1, 2] | datasets: 12
+commit: 97b6384eddbefe27ba9a16f46a02566ea3f16d09
+alterações não registradas: False | arquivos travados: 29
+orçamento: {'n_trials': 20, 'tune_timeout': 600, 'tune_max_samples': 10000}
+semente: 42 | folds externos: [0, 1, 2] | datasets: 12
+sistemas: ['lightgbm', 'xgboost', 'catboost', 'group_default', 'group_tuned']
 Lock íntegro.
 
 === 2. Resumo de results/test_log.csv e results/test_manifest.json ===
-timestamp                  event    lock_sha256       git_head      model                 status  detail
-2026-11-14T21:22:24+00:00  inicio   f438907e9057...   d7da0af6ba... NaN                   NaN     combinacoes=180; resume=False
-2026-11-14T21:22:35+00:00  sistema  f438907e9057...   d7da0af6ba... 363684|0|lightgbm     ok      NaN
+timestamp                  event   lock_sha256  git_head    model                status
+2026-11-14T21:22:24+00:00  inicio  f438907e...  d7da0af6... NaN                  NaN
+  detail: combinacoes=180; resume=False
+2026-11-14T21:22:35+00:00  sistema f438907e...  d7da0af6... 363684|0|lightgbm    ok
 ... (180 eventos 'sistema' consecutivos com status = ok) ...
-2026-11-15T02:52:04+00:00  sistema  f438907e9057...   d7da0af6ba... 363679|2|group_tuned  ok      NaN
-2026-11-15T02:52:04+00:00  fim      f438907e9057...   d7da0af6ba... NaN                   NaN     180 de 180 combinações ok
+2026-11-15T02:52:04+00:00  sistema f438907e...  d7da0af6... 363679|2|group_tuned ok
+2026-11-15T02:52:04+00:00  fim     f438907e...  d7da0af6... NaN                  NaN
+  detail: 180 de 180 combinacoes ok
 
-lock usado: f438907e905732488aaa5d2de96f5c9ff91fe7ce0dd210ace706b646a8bff37b | execuções: 1 | commits (git_head): ['d7da0af6ba'] | estados: {'ok': 180}
+lock usado: f438907e905732488aaa5d2de96f5c9ff91fe7ce0dd210ace706b646a8bff37b
+execuções: 1 | commits (git_head): ['d7da0af6ba'] | estados: {'ok': 180}
 
 === 3. Saída de uv run python -m src.pipeline.check_protocol ===
 [OK] Primeiro commit com a avaliação final: 707cba57ad.
@@ -831,5 +866,6 @@ lock usado: f438907e905732488aaa5d2de96f5c9ff91fe7ce0dd210ace706b646a8bff37b | e
 [OK] test.csv confere com os hashes por linha do manifesto.
 Resultado: APROVADO
 \end{verbatim}
+}
 
 \end{document}

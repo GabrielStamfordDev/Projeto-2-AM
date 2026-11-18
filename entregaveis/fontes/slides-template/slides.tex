@@ -123,7 +123,7 @@
         \textbf{Operação} & \textbf{Tempo} & \textbf{Memória} & \textbf{Observação} \\
         \midrule
         Treino     & $\mathcal{O}(E\,n\,L(k^2 d + k d^2))$ & $\mathcal{O}(B\,n_{\text{heads}}\,k^2 + k d)$ & Linear em $n$, quadrático em $k$ (excluiu $k > 1.600$). \\
-        Inferência & $\mathcal{O}(L(k^2 d + k d^2))$ & $\mathcal{O}(B\,n_{\text{heads}}\,k^2)$ & Mediana $0{,}17$~s/fold (36 folds); GPU T4 $15$~GiB sem OOM (VRAM não instrumentada). \\
+        Inferência & $\mathcal{O}(L(k^2 d + k d^2))$ & $\mathcal{O}(B\,n_{\text{heads}}\,k^2)$ & Mediana $0{,}17$~s/fold (Colab T4); pico infer.\ local $0{,}03$--$0{,}42$~GiB (teto $0{,}58$~GiB; RAM $0{,}74$~GiB); T4 sem OOM. \\
         \bottomrule
     \end{tabular}
     \\[0.55em]
