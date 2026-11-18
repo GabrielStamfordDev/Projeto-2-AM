@@ -41,9 +41,9 @@
 
 \title{Projeto Final: Aprendizagem de Máquina (IF699)}
 \subtitle{Modelo tema: \textbf{FT-Transformer} (\textit{Feature Tokenizer + Transformer})}
-\author{Grupo 6: \textbf{Gabriel Stamford, Matheus, Celso, Pedro}}
+\author{Grupo 6: \textbf{Gabriel Stamford Arnaud, Matheus Augusto Monte, Pedro Henrique Dantas, Samuel Celso}}
 \institute[CIn/UFPE]{Graduação, CIn/UFPE, 2026.2}
-\date{Apresentação Final}
+\date{Apresentação}
 
 \begin{document}
 
@@ -51,10 +51,10 @@
 % Apresenta: integrante 1 (Gabriel Stamford) - Bloco 1: Slides 1 a 3
 \begin{frame}
     \titlepage
-    \vspace{-1.2em}
+    \vspace{-1.0em}
     \centering\footnotesize
-    Etapa 1: fundamentação teórica do FT-Transformer (5 min) \quad $\cdot$ \quad
-    Etapa 2: estudo experimental em 12 datasets (5 min)
+    Etapa 1: fundamentação teórica do FT-Transformer \\[0.25em]
+    Etapa 2: estudo experimental em 12 datasets
 \end{frame}
 
 % =====================================================================
@@ -172,11 +172,16 @@
 % Apresenta: integrante 3 (Celso) - Slides 6 a 9
 \begin{frame}{Etapa 2: datasets, sistemas e métricas}
     \footnotesize
-    \begin{itemize}
-        \item \textbf{Datasets:} 12 do TabArena-v0.1 (4 pequenos, 4 médios, 4 grandes), escolhidos a priori; $4$ com \texttt{NaN} / $8$ sem; $6$ baixa / $6$ alta taxa categórica ($25\%$); excluídos \texttt{Bioresponse}/\texttt{hiva\_agnostic} ($p > 1.600$); \textbf{regime grande:} sem \texttt{SDSS17} ($n = 78.053 > 50\text{k} \to$ $4$ binários, aviso aceito).
-        \item \textbf{Sistemas:} FT-Transformer padrão (\texttt{group\_default}) e com busca (\texttt{group\_tuned}); LightGBM, XGBoost e CatBoost (padrões TD do \texttt{pytabkit}, todos via \texttt{ImputedClassifier}).
-        \item \textbf{Busca:} Optuna (TPE, \texttt{seed=42}) no treino de cada fold externo, 20 tentativas, CV interna 3, limite 600~s/fold (tempo efetivo: média \texttt{482,5 s}, máx.\ \texttt{717,2 s}), subamostra de até 10.000 (ajuste final em $100\%$ do treino externo).
-        \item \textbf{Métricas:} AUC OvO (primária), Acurácia, G-Mean, Entropia Cruzada (CE) e custo (\texttt{tune + fit + predict}).
+    \begin{itemize}\setlength{\itemsep}{2pt}
+        \item \textbf{Seleção (12 bases do TabArena-v0.1: $4$ pequenas, $4$ médias e $4$ grandes):}
+        \begin{itemize}\scriptsize\setlength{\itemsep}{1pt}
+            \item \textbf{Valores faltantes:} $1$ no pequeno e $1$ no médio, mas $2$ no grande ($4$ com \texttt{NaN} / $8$ sem).
+            \item \textbf{Taxa de categóricos (limiar $25\%$):} divisão exata $6$ alta / $6$ baixa ($2$ a $2$ por regime).
+            \item \textbf{Atributos ($p$):} priorizados $p$ menores (excluídos \texttt{Bioresponse} e \texttt{hiva\_agnostic}, $p>1.600$, pela atenção $\mathcal{O}(p^2)$).
+            \item \textbf{Multiclasses:} $1$ no pequeno e $1$ no médio; $0$ no grande (único era \texttt{SDSS17}, $n=78.053 > 50\text{k}$, aviso aceito).
+        \end{itemize}
+        \item \textbf{Sistemas:} \texttt{group\_default} e \texttt{group\_tuned} vs.\ LightGBM, XGBoost e CatBoost (padrões TD do \texttt{pytabkit}, todos via \texttt{ImputedClassifier}: mediana + indicador binário).
+        \item \textbf{Busca e métricas:} Optuna (TPE, \texttt{seed=42}, $20$ tentativas, $600$~s/fold, até $10\text{k}$ amostras, apenas no \texttt{tuned}); AUC OvO (primária), ACC, G-Mean, Entropia Cruzada (CE) e tempos.
     \end{itemize}
 \end{frame}
 
@@ -231,41 +236,50 @@
 % Apresenta: integrante 3 (Celso)
 \begin{frame}{Etapa 2: sensibilidade e estudo específico (\texttt{cv\_grid})}
     \begin{columns}[T,onlytextwidth]
-        \column{0.53\textwidth}
+        \column{0.48\textwidth}
         \scriptsize
-        \textbf{Estudo Específico (\texttt{module\_d\_token} --- Feature Tokenizer)}\\[0.2em]
+        \textbf{9 tabelas: $3$ datasets (fold ext.\ 0) $\times$ $3$ grades a priori}
+        \begin{itemize}\scriptsize\setlength{\itemsep}{2pt}
+            \item \textbf{\texttt{module\_attention\_dropout}} $\{0{,}0;\; 0{,}1;\; 0{,}2;\; 0{,}3;\; 0{,}4;\; 0{,}5\}$:\\
+            efeito nítido só em \texttt{churn} (pico $0{,}4 \to \text{AUC } 0{,}9013$); padrão $0{,}2$ já basta em \texttt{hazelnut} e \texttt{heloc}.
+            \item \textbf{Taxa de aprendizado (\texttt{lr})} $\{10^{-5},\; 3{\cdot}10^{-5},\; 10^{-4},\; 3{\cdot}10^{-4},\; 10^{-3}\}$:\\
+            alta sensibilidade no pequeno; robusta no médio/grande.
+            \item \textbf{Específico --- \texttt{module\_d\_token}} $\{64,\; 128,\; 192^*,\; 256\}$:
+        \end{itemize}
+        \vspace{0.15em}
+        \resizebox{\linewidth}{!}{%
         \setlength{\tabcolsep}{3pt}
         \begin{tabular}{l c c c c}
             \toprule
-            \textbf{Dataset (Regime)} & $\mathbf{d = 64}$ & $\mathbf{d = 128}$ & $\mathbf{d = 192}$* & $\mathbf{d = 256}$ \\
+            \textbf{Regime (Base)} & $\mathbf{64}$ & $\mathbf{128}$ & $\mathbf{192^*}$ & $\mathbf{256}$ \\
             \midrule
-            \texttt{hazelnut} (peq., $1{,}1\text{k}$) & $\mathbf{0{,}7218}$ & $0{,}6283$ & $0{,}5561$ & $0{,}5846$ \\
-            \texttt{churn} (méd., $2{,}2\text{k}$)    & $0{,}8885$ & $0{,}9030$ & $0{,}8990$ & $\mathbf{0{,}9032}$ \\
-            \texttt{heloc} (gde., $4{,}6\text{k}$)    & $\mathbf{0{,}7970}$ & $0{,}7873$ & $0{,}7955$ & $0{,}7958$ \\
+            Peq.\ (\texttt{hazelnut}) & $\mathbf{0{,}7218}$ & $0{,}6283$ & $0{,}5561$ & $0{,}5846$ \\
+            Méd.\ (\texttt{churn})    & $0{,}8885$ & $0{,}9030$ & $0{,}8990$ & $\mathbf{0{,}9032}$ \\
+            Gde.\ (\texttt{heloc})    & $\mathbf{0{,}7970}$ & $0{,}7873$ & $0{,}7955$ & $0{,}7958$ \\
             \bottomrule
-        \end{tabular}
-        \\[0.2em]
-        {\tiny AUC OvO média na CV interna (fold externo 0); *$d=192$ é o padrão de \texttt{group\_default}.}\\[0.35em]
-        \begin{itemize}\scriptsize
-            \item \textbf{Pequeno (\texttt{hazelnut}):} $d=64$ evita sobreparametrização ($\mathcal{O}(d^2)$) e eleva a validação em $\mathbf{+0{,}1657}$ sobre o padrão ($0{,}5561 \to 0{,}7218$).
-            \item \textbf{Médio (\texttt{churn}):} $d=64$ subajusta ($\text{G-Mean } 0{,}776$); larguras $d \ge 128$ elevam AUC para $0{,}9032$ e G-Mean para $\mathbf{0{,}8419}$.
-            \item \textbf{Grande (\texttt{heloc}):} estável em toda a grade ($0{,}787$--$0{,}797$).
-        \end{itemize}
-        \column{0.45\textwidth}
+        \end{tabular}}
+        \column{0.50\textwidth}
         \scriptsize
-        \textbf{Sensibilidade 1 e 2 (Grades a priori)}\\[0.25em]
-        \begin{itemize}\scriptsize
-            \item \textbf{1. \texttt{module\_attention\_dropout} $\in [0{,}0;\; 0{,}5]$:}
-            \begin{itemize}\tiny
-                \item Regularização nítida em \texttt{churn}: treino cai ($0{,}981 \to 0{,}963$) e validação atinge pico em $\mathbf{0{,}4}$ ($\text{AUC } \mathbf{0{,}9013}$, G-Mean $0{,}831$), caindo em $0{,}5$ ($0{,}8870$).
-                \item Em \texttt{hazelnut} e \texttt{heloc}, o padrão $0{,}2$ já é ótimo.
-            \end{itemize}
-            \vspace{0.2em}
-            \item \textbf{2. Taxa de aprendizado \texttt{lr} $\in [10^{-5},\; 10^{-3}]$:}
-            \begin{itemize}\tiny
-                \item \textbf{Pequeno ($\approx 4$ lotes/época):} alta sensibilidade; $\text{lr} \ge 3\cdot 10^{-4}$ diverge ($\text{AUC} < 0{,}49$), enquanto $\text{lr} = 3\cdot 10^{-5}$ sobe validação para $\mathbf{0{,}5995}$.
-                \item \textbf{Médio e Grande ($9$--$19$ lotes/época):} robusto em toda a faixa ($\text{AUC } 0{,}897$--$0{,}903$ em \texttt{churn}, com pico de G-Mean $\mathbf{0{,}8596}$ em $3\cdot 10^{-4}$; e $0{,}793$--$0{,}797$ em \texttt{heloc}).
-            \end{itemize}
+        \textbf{Destaque: \texttt{lr} no regime pequeno (\texttt{hazelnut}, $\approx 4$ lotes/época)}
+        \\[0.3em]
+        \resizebox{\linewidth}{!}{%
+        \setlength{\tabcolsep}{3pt}
+        \begin{tabular}{c c c c}
+            \toprule
+            \textbf{\texttt{lr}} & \textbf{AUC Treino} & \textbf{AUC Val.} & \textbf{G-Mean Val.} \\
+            \midrule
+            $10^{-5}$            & $0{,}5968 \pm 0{,}0155$ & $0{,}5958 \pm 0{,}0267$ & $0{,}0$ \\
+            $\mathbf{3{\cdot}10^{-5}}$ & $\mathbf{0{,}5885 \pm 0{,}0504}$ & $\mathbf{0{,}5995 \pm 0{,}0867}$ & $\mathbf{0{,}0}$ \\
+            $10^{-4}$*           & $0{,}5561 \pm 0{,}0014$ & $0{,}5561 \pm 0{,}0410$ & $0{,}0$ \\
+            $3{\cdot}10^{-4}$    & $0{,}4177 \pm 0{,}1129$ & $0{,}4081 \pm 0{,}1036$ & $0{,}0$ \\
+            $10^{-3}$            & $0{,}5195 \pm 0{,}1070$ & $0{,}4898 \pm 0{,}1184$ & $0{,}0$ \\
+            \bottomrule
+        \end{tabular}}
+        \\[0.4em]
+        \textbf{Leitura principal:}
+        \begin{itemize}\scriptsize\setlength{\itemsep}{2pt}
+            \item Com poucos dados, passos altos ($\text{lr} \ge 3{\cdot}10^{-4}$) degradam abaixo do acaso ($< 0{,}49$); o modelo exige \textbf{\texttt{lr} menor} ($3{\cdot}10^{-5}$) e token compacto ($d=64$: $+0{,}1657$).
+            \item Em \texttt{churn} e \texttt{heloc} ($9$--$19$ lotes/época), a validação permanece estável em toda a faixa ($0{,}897$--$0{,}903$ e $0{,}793$--$0{,}797$).
         \end{itemize}
     \end{columns}
 \end{frame}
@@ -276,6 +290,7 @@
     \begin{columns}[T,onlytextwidth]
         \column{0.48\textwidth}
         \scriptsize
+        \setlength{\tabcolsep}{3.5pt}
         \begin{tabular}{l c c c}
             \toprule
             \textbf{Sistema} & \textbf{Treino} & \textbf{Validação} & \textbf{Lacuna} \\
@@ -287,14 +302,17 @@
             CatBoost (TD)           & $0{,}9329$ & $0{,}8497$ & $0{,}0831$ \\
             \bottomrule
         \end{tabular}
-        \\[0.35em]
-        AUC OvO, 108 pares na CV interna; lacuna $> 0$ indica overfitting. *Validação otimista (mesmos folds da busca).
+        \\[0.15em]
+        {\tiny AUC OvO, $108$ pares (CV interna); *validação otimista (Optuna).}\\[0.2em]
+        \centering
+        \includegraphics[width=0.90\linewidth, height=0.39\textheight, keepaspectratio]{../../../results/figures/lacuna_auc_ovo.png}
         \column{0.50\textwidth}
         \centering
-        \includegraphics[width=0.98\linewidth]{../../../results/figures/curva_grupo_363623.png}
+        \includegraphics[width=0.90\linewidth, height=0.38\textheight, keepaspectratio]{../../../results/figures/curva_grupo_363623.png}\\[0.15em]
+        \includegraphics[width=0.90\linewidth, height=0.38\textheight, keepaspectratio]{../../../results/figures/curva_lgbm_363623.png}
     \end{columns}
-    \vspace{0.25em}
-    \scriptsize \textbf{Leitura:} lacuna é maior nos datasets pequenos (GBDTs $0{,}09$--$0{,}16$ vs.\ FTT $0{,}04$--$0{,}05$) e cai com $n$; regra de 1 EP simplifica todas as 6 curvas (em \texttt{churn}, camadas $2 \to 1 \in [1, 4]$); na validação de \texttt{churn}, \texttt{group\_tuned} lidera o recall da classe rara \texttt{Yes} ($0{,}764$ vs.\ $0{,}484$ XGB), mas colapsa limiar em \texttt{hazelnut} (G-Mean $0$).
+    \vspace{0.15em}
+    \scriptsize \textbf{Leitura:} lacuna cai do pequeno ao grande ($0{,}046 \to 0{,}022$ no FTT; no grande supera todos GBDTs na validação); em \texttt{churn}, regra de 1 EP reduz camadas $2 \to 1$ e folhas $16 \to 4$, e \texttt{group\_tuned} lidera recall raro (\texttt{Yes}: $0{,}764$).
 \end{frame}
 
 % Slide 9: resultados no teste (média, desvio e posto médio)
